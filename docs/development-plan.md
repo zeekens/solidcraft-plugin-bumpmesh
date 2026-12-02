@@ -15,7 +15,8 @@ The initial prototype targets SolidCraft 0.53.0 on Windows x64. It computes a pr
 | Complete | Pattern and curved-surface prototype | Four new textures pass Windows tests in all three projection modes on a plate, cylinder, and sphere. |
 | Complete | BumpMesh outline-wrap experiment | The Rust port matches upstream BumpMesh side UVs at 66 sample points and bakes a wrapped rounded box in SolidCraft on Windows. The experiment branch carries its AGPL source and notices. |
 | Complete | Upstream BumpMesh pipeline in SolidCraft | The original JavaScript pipeline previews and bakes real preset heightmaps through the native form. The Windows harness verifies the rounded box and all eight exposed projections. |
-| In progress | Desktop workflow | Windows ZIP installation, the ribbon form, viewport preview, apply and undo/redo passed. Broader input, cancellation, and version qualification remain. |
+| Complete | Windows qualification on three reference shapes | The rounded box, cylinder, and sphere pass native preview, bake, undo, redo, STL and 3MF at 1.1 mm. The rounded box’s 0.9 mm refusal is reproduced and traced to its fuel limit. |
+| In progress | Desktop workflow | Broader input, cancellation, and version qualification remain. |
 | Planned | Print-resolution mesh transfer | Qualify a bounded binary read and write interface on a released SolidCraft build. Verify detailed output, retained placement, cancellation, and host-side rejection of invalid input. |
 | Planned | Public release candidate | Geometry and performance fixtures pass, licensed assets and build provenance are documented, and installation, update and removal work on a clean Windows profile. |
 
@@ -49,7 +50,25 @@ The Rust toolchain, dependencies, and WIT declarations are pinned. The plugin gr
 
 The engine experiment bundles upstream JavaScript with Javy. The necessary runtime and its private in-memory streams share a single core WebAssembly memory. The final component imports only SolidCraft’s command, type, and control interfaces. The native form supplies the selected body, bundled heightmap, projection, tile spacing, amplitude, mesh resolution, and cap mask. Its generated body enters the normal feature history and exporters.
 
-The Windows qualification model uses the Roof Tiles preset on a 22 × 16 × 10 mm rounded box. A 1.1 mm resolution produces 8,488 triangles and 0.7000 mm peak relief from a 0.7 mm request. At 0.9 mm the same fixture exceeds the experiment’s fuel limit. These measurements motivate a host-owned binary mesh transfer interface and a cancellable background job for print-resolution runs. A scoped heightmap picker, surface painting, layers, and stamp placement are separate native interaction work. Use matching BumpMesh presets and settings to qualify each interaction against upstream.
+#### Windows reference workflow
+
+SolidCraft 0.53.0 ran plugin `0.4.0-engine.1` in an isolated Windows profile with a copy of the three-shape design. Each native preview left the document unchanged. Each bake added one undoable mesh, and redo restored that exact mesh. The three source bodies retained their geometry. The native STL and 3MF exporters wrote only the selected baked body. All six files matched the baked triangle counts and passed finite-coordinate, degenerate-face, winding, and closed-edge checks.
+
+| Shape | Pattern and projection | Spacing / requested relief | Preview / bake | Triangles | Peak relief |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 22 × 16 × 10 mm box with 3 mm corner radii | Roof Tiles, Outline wrap | 9.5 / 0.70 mm | 2.47 / 4.63 s | 8,488 | 0.7000 mm |
+| 14 mm diameter × 12 mm cylinder | Twill, Cylindrical | 8.0 / 0.35 mm | 0.53 / 1.08 s | 4,436 | 0.3489 mm |
+| 14 mm diameter sphere | Twill, Triplanar | 8.0 / 0.35 mm | 0.41 / 0.88 s | 2,932 | 0.3492 mm |
+
+The form requested 1.1 mm for each bake. The viewport preview used a 1.6 mm resolution floor. These timings are one desktop run per shape. Bake timings include the native Run action and polling for the baked body. Keep Caps was enabled for the box and cylinder. The relief covered all four box walls and rounded corners, all four cylinder quadrants, and all eight sphere octants.
+
+#### Rounded box at 0.9 mm
+
+The native desktop preview worked at the 0.9 mm setting using its 1.6 mm resolution floor. The full bake exhausted the 35 billion-unit WebAssembly fuel allowance and left the document and history intact. The same unmodified component completed the Windows CLI bake and exported a closed 3MF with a 37 billion-unit allowance in a temporary manifest. It used 36,365,984,253 fuel units, compared with 22,280,515,756 at 1.1 mm. Both tests used the same 96 MiB memory limit and 12 s deadline.
+
+An instrumented run at the stock allowance finished the BumpMesh geometry pipeline with 34.23 billion units consumed and then exhausted its remaining fuel while packing the indexed mesh, before the call to `timeline.add`. With more fuel, the first subdivision reached 18,916 intermediate triangles and the final baked mesh had 14,074 triangles and 7,039 vertices. The input reply was 16,949 bytes and the final upload was 407,375 bytes, within the 1 MiB command limit. Final mesh counts were within the prototype’s 16,384-triangle and 8,192-vertex caps.
+
+Use the rounded box as a reproducible fixture for reducing guest fuel consumption. Measure subdivision, regularization, and indexed mesh packing separately. Verify the 0.9 mm bake and both exports at the stock allowance after each change. Retain the host-owned binary mesh proposal and cancellable background work for larger print-resolution cases. A scoped heightmap picker, surface painting, layers, and stamp placement are separate native interaction work. Use matching BumpMesh presets and settings to qualify each interaction against upstream.
 
 ### SolidCraft host interface
 
