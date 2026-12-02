@@ -1,9 +1,9 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "Surface Texture Prototype",
-  "version": "0.2.0",
+  "version": "0.3.0-outline.1",
   "min_host_version": "0.53.0",
-  "description": "Bake procedural relief into a separate mesh with top-face, cylindrical, or triplanar projection.",
+  "description": "Bake procedural relief into a separate mesh with top-face, cylindrical, triplanar, or BumpMesh outline projection.",
   "capabilities": ["commands@0.2"],
   "runtime": {
     "module": "solidcraft-bumpmesh.wasm",
@@ -44,6 +44,7 @@
               "oneOf": [
                 {"const": "top", "title": "Top face"},
                 {"const": "cylindrical", "title": "Cylindrical (Z)"},
+                {"const": "outline-wrap", "title": "BumpMesh outline wrap (Z)"},
                 {"const": "triplanar", "title": "Triplanar"}
               ]
             },

@@ -60,6 +60,12 @@ if ($LASTEXITCODE -ne 0) { throw 'The component failed WebAssembly validation.' 
 $packageManifest = Join-Path $package 'plugin.json'
 Copy-Item -LiteralPath $sourceManifest -Destination $packageManifest
 $packageFiles = @($packageManifest, $component)
+$packageNotice = Join-Path $package 'NOTICE.md'
+Copy-Item -LiteralPath (Join-Path $repo 'NOTICE.md') -Destination $packageNotice
+$packageFiles += $packageNotice
+$packageLicense = Join-Path $package 'LICENSE'
+Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $packageLicense
+$packageFiles += $packageLicense
 foreach ($license in @('LICENSE-MIT', 'LICENSE-APACHE')) {
     $packageLicense = Join-Path $package $license
     Copy-Item -LiteralPath (Join-Path $repo "wit/licenses/$license") -Destination $packageLicense

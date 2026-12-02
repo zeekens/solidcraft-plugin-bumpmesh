@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
-use crate::pattern::Pattern;
+use crate::{
+    outline_wrap::{OutlineWrap, cap_weight},
+    pattern::Pattern,
+};
 
 const MAX_VERTICES: usize = 8_192;
 const MAX_TRIANGLES: usize = 16_384;
@@ -30,6 +33,7 @@ pub(crate) enum Projection {
     #[default]
     Top,
     Cylindrical,
+    OutlineWrap,
     Triplanar,
 }
 
@@ -41,6 +45,11 @@ enum Mapping {
     Cylindrical {
         center: [f64; 2],
         base: f64,
+        repeats: f64,
+        tile_width: f64,
+    },
+    OutlineWrap {
+        outline: OutlineWrap,
         repeats: f64,
         tile_width: f64,
     },
@@ -95,13 +104,28 @@ impl Mapping {
                     tile_width,
                 })
             }
+            Projection::OutlineWrap => {
+                let outline = OutlineWrap::build(mesh)?;
+                let repeats = outline.repeats(options.scale_mm);
+                let tile_width = outline.mean_length / repeats;
+                if tile_width <= 0.0 || !tile_width.is_finite() {
+                    return Err("The body and spacing do not define a usable outline wrap".into());
+                }
+                Ok(Self::OutlineWrap {
+                    outline,
+                    repeats,
+                    tile_width,
+                })
+            }
             Projection::Triplanar => Ok(Self::Triplanar { origin: min }),
         }
     }
 
     fn samples(&self, options: &Options) -> f64 {
         let tile = match self {
-            Self::Cylindrical { tile_width, .. } => tile_width.min(options.scale_mm),
+            Self::Cylindrical { tile_width, .. } | Self::OutlineWrap { tile_width, .. } => {
+                tile_width.min(options.scale_mm)
+            }
             _ => options.scale_mm,
         };
         options
@@ -120,6 +144,12 @@ impl Mapping {
                 let [x, y] = std::array::from_fn(|i| a[i] / 3.0 + b[i] / 3.0 + c[i] / 3.0);
                 let radial = [x - center[0], y - center[1], 0.0];
                 n[2].abs() < 0.5 && unit(radial).is_some_and(|radial| dot(n, radial) > 0.25)
+            }
+            Self::OutlineWrap { ref outline, .. } => {
+                let Some(n) = unit(n) else { return false };
+                let [x, y] = std::array::from_fn(|i| a[i] / 3.0 + b[i] / 3.0 + c[i] / 3.0);
+                let [cx, cy] = outline.center;
+                cap_weight(n[2]) < 1.0 && dot(n, [x - cx, y - cy, 0.0]) > 0.0
             }
             Self::Triplanar { origin, .. } => {
                 // Leave a flat build-plate face untouched when one is present.
@@ -154,6 +184,21 @@ impl Mapping {
                 let direction = unit([x, y, 0.0])?;
                 let u = y.atan2(x) / TAU * repeats;
                 (direction, pattern.height(u, phase(point[2], base, scale)))
+            }
+            Self::OutlineWrap {
+                ref outline,
+                repeats,
+                ..
+            } => {
+                let direction = unit(surface_normal)?;
+                let [share, rise] = outline.place(point);
+                // BumpMesh's side mapping with equal U and V spacing and zero rotation/offset.
+                // The prototype keeps caps smooth and tapers the side relief toward them.
+                let weight = 1.0 - cap_weight(direction[2]);
+                (
+                    direction,
+                    weight * pattern.height(share * repeats, rise * repeats),
+                )
             }
             Self::Triplanar { origin } => {
                 let direction = unit(surface_normal)?;
@@ -219,6 +264,9 @@ pub(crate) fn displace(mesh: IndexedMesh, options: Options) -> Result<IndexedMes
             Projection::Top => "Select a closed body with an upward-facing flat top surface",
             Projection::Cylindrical => {
                 "Cylindrical wrap needs an exterior wall around the local Z axis"
+            }
+            Projection::OutlineWrap => {
+                "Outline wrap needs an exterior wall around the local Z axis"
             }
             Projection::Triplanar => "No surface is available for triplanar projection",
         }
@@ -461,7 +509,12 @@ fn bake_relief(
         let direction = unit(normal(a, b, c))
             .ok_or_else(|| format!("Refinement produced a degenerate triangle at index {index}"))?;
         face_normals.push(direction);
-        if face.textured && matches!(mapping, Mapping::Triplanar { .. }) {
+        if face.textured
+            && matches!(
+                mapping,
+                Mapping::Triplanar { .. } | Mapping::OutlineWrap { .. }
+            )
+        {
             let corners = [a, b, c];
             for (slot, &vertex) in face.vertices.iter().enumerate() {
                 let corner = corners[slot];
@@ -519,7 +572,7 @@ fn points(positions: &[[f64; 3]], indices: [u32; 3]) -> [[f64; 3]; 3] {
     indices.map(|i| positions[i as usize])
 }
 
-fn normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
+pub(crate) fn normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
     let [ux, uy, uz] = std::array::from_fn(|i| b[i] - a[i]);
     let [vx, vy, vz] = std::array::from_fn(|i| c[i] - a[i]);
     [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]

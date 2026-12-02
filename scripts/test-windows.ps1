@@ -166,6 +166,37 @@ function Test-SphereWrap {
     return $peak
 }
 
+function Test-RoundedBoxWrap {
+    param([object] $Mesh, [double] $DepthMm)
+
+    Assert-ClosedMesh -Mesh $Mesh
+    $coverage = @{}
+    $peak = 0.0
+    foreach ($point in $Mesh.positions) {
+        $x, $y, $z = $point
+        $qx = [Math]::Abs($x - 11.0) - 8.0
+        $qy = [Math]::Abs($y - 8.0) - 5.0
+        $dx = [Math]::Max($qx, 0.0)
+        $dy = [Math]::Max($qy, 0.0)
+        $offset = [Math]::Sqrt($dx * $dx + $dy * $dy) + [Math]::Min([Math]::Max($qx, $qy), 0.0) - 3.0
+        if ($z -lt -0.000001 -or $z -gt 10.000001 -or $offset -gt ($DepthMm + 0.000001)) {
+            throw 'Outline relief exceeded the rounded box bounds.'
+        }
+        if (($z -le 0.000001 -or $z -ge 9.999999) -and $offset -gt 0.000001) {
+            throw 'Outline relief displaced a cap vertex.'
+        }
+        if ($offset -gt 0.06) {
+            $region = if ($qx -gt 0 -and $qy -gt 0) { "corner $($x -gt 11),$($y -gt 8)" }
+                      elseif ($qx -gt $qy) { "side X $($x -gt 11)" }
+                      else { "side Y $($y -gt 8)" }
+            $coverage[$region] = $true
+            $peak = [Math]::Max($peak, $offset)
+        }
+    }
+    if ($coverage.Count -ne 8) { throw 'Outline relief must reach all four side walls and all four rounded corners.' }
+    return $peak
+}
+
 function Assert-3mfMesh {
     param([string] $Path, [int] $TriangleCount)
 
@@ -337,6 +368,29 @@ try {
             Write-Host ('Verified {0} with {1} triangles and {2:F4} mm of peak relief.' -f $sample, $baked.triangles.Count, $peak)
         }
     }
+
+    $roundedBox = @{ command = 'solid.box'; params = @{ length = 22; width = 16; height = 10; corner = @(0, 0, 0) } }
+    $fillet = @{ command = 'solid.fillet'; params = @{ body = 'Body1'; radius = 3; edges = @(@(0, 0, 5), @(22, 0, 5), @(22, 16, 5), @(0, 16, 5)) } }
+    $params = $surface.Clone()
+    $params.pattern = 'rounded-bumps'
+    $params.projection = 'outline-wrap'
+    $params.scale_mm = 9.5
+    $params.depth_mm = 0.35
+    $params.resolution_mm = 1.1
+    $apply.params.params = $params
+    $outlineExport = Join-Path $sampleDirectory 'outline-wrap-rounded-box.3mf'
+    $outline = Invoke-DesignScript -Name 'outline-wrap-rounded-box' -Steps @(
+        $roundedBox, $fillet, $sourceMesh, $apply, $texturedMesh, $sourceMesh,
+        @{ command = 'file.export_3mf'; params = @{ path = $outlineExport; bodies = @($meshName) } }
+    )
+    $baked = $outline[4]
+    if ($outline[3].result.name -ne $meshName -or $outline[3].result.triangles -ne $baked.triangles.Count) {
+        throw 'SolidCraft returned an unexpected outline wrap result.'
+    }
+    Assert-UnchangedMesh -Before $outline[2] -After $outline[5] -Message 'Outline wrapping changed the source rounded box.'
+    $peak = Test-RoundedBoxWrap -Mesh $baked -DepthMm $params.depth_mm
+    Assert-3mfMesh -Path $outlineExport -TriangleCount $baked.triangles.Count
+    Write-Host ('Verified BumpMesh outline wrap on four walls and four rounded corners with {0} triangles and {1:F4} mm of peak relief.' -f $baked.triangles.Count, $peak)
     Write-Host "Test artifacts are under $runDirectory"
 } finally {
     $env:SOLIDCRAFT_SETTINGS_DIR = $settingsBefore

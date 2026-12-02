@@ -13,6 +13,7 @@ The initial prototype targets SolidCraft 0.53.0 on Windows x64. It computes a pr
 | Complete | Repository bootstrap | Ignore rules precede the plan in history. The plan records the host experiment and release boundaries. |
 | Complete | Native Rust prototype | A native plugin run displaces a synthetic solid, adds a closed mesh, and passes numeric, undo, redo, reopen and export checks. |
 | Complete | Pattern and curved-surface prototype | Four new textures pass Windows tests in all three projection modes on a plate, cylinder, and sphere. |
+| Complete | BumpMesh outline-wrap experiment | The Rust port matches upstream BumpMesh side UVs at 66 sample points and bakes a wrapped rounded box in SolidCraft on Windows. The experiment branch carries its AGPL source and notices. |
 | In progress | Desktop workflow | Windows ZIP installation, the ribbon form, viewport preview, apply and undo/redo passed. Broader input, cancellation, and version qualification remain. |
 | Planned | Print-resolution mesh transfer | Qualify a bounded binary read and write interface on a released SolidCraft build. Verify detailed output, retained placement, cancellation, and host-side rejection of invalid input. |
 | Planned | Public release candidate | Geometry and performance fixtures pass, licensed assets and build provenance are documented, and installation, update and removal work on a clean Windows profile. |
@@ -31,6 +32,7 @@ The Rust toolchain, dependencies, and WIT declarations are pinned. The plugin gr
 - The Windows desktop app installed the ZIP and ran the ribbon command on a 20 × 16 × 8 mm plate with the default settings. Viewport preview left the design untouched. Applying produced a 2,684-triangle mesh with a top height of 8.25 mm. Undo and redo affected only the textured copy.
 - A separate clean Windows desktop profile previewed cylindrical rounded bumps in the native command form. The preview left the cylinder untouched, and Run baked the 10,880-triangle wrap with both caps preserved.
 - The Windows CLI applied carbon twill, staggered bricks, rounded bumps, and diamond knurl on a 20 × 15 × 8 mm plate, a 12 mm diameter cylinder, and a 14 mm diameter sphere. All 12 outputs passed closed-edge, winding, unchanged-source and selected-body 3MF checks. The cylindrical test checked radial displacement in all four quadrants with fixed caps. The sphere test checked outward relief in all eight octants.
+- The outline experiment added rounded bumps to all four side walls and all four 3 mm corner fillets of a 22 × 16 × 10 mm box. The CLI verified a closed 6,432-triangle mesh and 0.3498 mm peak relief from a 0.35 mm request, with fixed caps and an unchanged source body. The desktop app previewed and applied the wrap in a clean profile and verified undo and redo.
 - Eight Rust tests cover the original flat workflow, invalid or over-budget geometry, pattern tiling, cylindrical seam continuity and cap preservation, and triplanar side and top coverage with a fixed base. All CAD fixtures are generated locally.
 
 ## Desktop workflow and printable geometry
@@ -52,7 +54,7 @@ Open a narrowly scoped upstream issue with prototype measurements once the size 
 
 ### CNC Kitchen BumpMesh
 
-Propose shared synthetic meshes, heightmaps, settings and expected results for projection, subdivision, displacement, and seam handling. Establish the contribution boundary with the maintainers before porting code or redistributing any of their texture assets. Pin a reference upstream revision for comparisons, and re-run fixtures when that reference changes. Keep the SolidCraft host patch free of BumpMesh implementation code. Determine the release license from the actual source and asset provenance before publishing. [BumpMesh pipeline](https://github.com/CNCKitchen/stlTexturizer/blob/main/js/exportPipeline.js) · [BumpMesh licensing](https://github.com/CNCKitchen/stlTexturizer/blob/main/CONTRIBUTING.md)
+The experiment ports the existing BumpMesh outline tables and side mapping under AGPL-3.0-only. It pins the reference revision and runs its original JavaScript to generate fixture values. The plugin applies its own relief patterns and keeps the caps clear. Propose shared synthetic meshes, heightmaps, settings and expected results for projection, subdivision, displacement, and seam handling. Coordinate a public contribution with the maintainers and check asset redistribution terms before importing textures. Keep any host capability changes independent of the mapping implementation. [BumpMesh pipeline](https://github.com/CNCKitchen/stlTexturizer/blob/main/js/exportPipeline.js) · [BumpMesh licensing](https://github.com/CNCKitchen/stlTexturizer/blob/main/CONTRIBUTING.md)
 
 ## Release and maintenance
 

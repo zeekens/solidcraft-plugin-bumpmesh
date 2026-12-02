@@ -2,6 +2,9 @@
 mod displacement;
 
 #[cfg(any(test, target_arch = "wasm32"))]
+mod outline_wrap;
+
+#[cfg(any(test, target_arch = "wasm32"))]
 mod pattern;
 
 #[cfg(target_arch = "wasm32")]
