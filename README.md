@@ -4,9 +4,32 @@
 
 ## Use in SolidCraft
 
-Install `target/solidcraft-bumpmesh-0.4.0-engine.2.zip` from **Preferences → Plugins**. Select a closed top-level body and choose **Model → Plugins → BumpMesh Texture**. Choose **Twill** or **Roof Tiles**, the projection, tile spacing, relief height, and mesh resolution. Enable **Keep top and bottom smooth** to apply BumpMesh’s angle masks. Preview uses a coarser mesh. **Run** bakes the selected settings.
+Install `target/solidcraft-bumpmesh-0.4.0-engine.3.zip` from **Preferences → Plugins**. Select a closed top-level body and choose **Model → Plugins → BumpMesh Texture**. Choose **Twill**, **Roof Tiles**, or **Staggered Bricks**, then set projection, relief height, and mesh resolution. Enable **Keep top and bottom smooth** to apply BumpMesh’s angle masks. Preview uses a coarser mesh. **Run** bakes the selected settings.
 
-The form offers Outline wrap, Triplanar, Cubic, Cylindrical, Spherical, and Planar XY/XZ/YZ. The rounded-box fixture uses Roof Tiles, Outline wrap, 9.5 mm spacing, 0.7 mm relief and 1.1 mm resolution. The integrated version currently covers a single preset layer. Paint masks, custom heightmap import, stamp placement, and layer editing require additional SolidCraft UI and data integration.
+Tile width sets both dimensions by default. Enable **Independent tile height** to set U and V separately. Offsets are measured in tile repeats before rotation, so `0.25` shifts by a quarter of a tile. Staggered Bricks has two courses per tile. Outline wrap fits a whole number of tiles around the body. Offsets shift the pattern at the join and rotations in multiples of 90° keep the join continuous.
+
+## Use from a SolidCraft agent
+
+With the plugin installed and enabled, SolidCraft exposes `solidcraft-bumpmesh.apply-bumpmesh` to the built-in Assistant and through its native MCP tool list. The tool takes the same parameters as the form and bakes a separate mesh as one undoable operation. SolidCraft’s built-in Assistant asks for approval before running a plugin tool. [SolidCraft plugin tool documentation](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugins.md#plugins-as-tools-for-agents)
+
+Example arguments for an Outline wrap on a body named `Body1`.
+
+```json
+{
+  "body": [{ "type": "body", "name": "Body1" }],
+  "texture": "staggered-bricks",
+  "projection": "outline-wrap",
+  "spacing": 9.5,
+  "independent_spacing": true,
+  "spacing_v": 5.75,
+  "offset_u": 0.25,
+  "offset_v": -0.125,
+  "rotation": 90,
+  "depth": 0.7,
+  "resolution": 1.1,
+  "keep_caps": true
+}
+```
 
 ## Build and test on Windows
 
@@ -20,7 +43,7 @@ npm ci --prefix engine --ignore-scripts
 
 Use `-NodePath`, `-JavyPath`, `-WasmToolsPath`, and `-SolidCraftCliPath` for tools outside `PATH`. The installed plugin needs only SolidCraft. The build bundles the checked-in JavaScript and preset images into a single core WebAssembly module, links its private streams to the SolidCraft command interface, and packages the component under `target`.
 
-The Windows harness checks all eight projections. On the rounded box it verifies the source stays intact, relief reaches all four side walls and corners, the mesh is closed, Undo/Redo works, and the saved design still opens and exports STL and 3MF without the plugin. The harness also bakes the box at 0.9 mm within the stock 35 billion-unit fuel allowance. SolidCraft 0.53 limits mesh transfers to 1 MiB per command call, and the plugin requests bounded fuel, memory, and runtime. Hide the source body in SolidCraft’s browser to inspect the texture by itself.
+The Windows harness checks all eight projections, Staggered Bricks placement controls, and native MCP discovery, baking and undo. On the rounded box it verifies the source stays intact, relief reaches all four side walls and corners, the mesh is closed, Undo/Redo works, and the saved design still opens and exports STL and 3MF without the plugin. It also bakes the box at 0.9 mm within the stock 35 billion-unit fuel allowance. SolidCraft 0.53 limits mesh transfers to 1 MiB per command call, and the plugin requests bounded fuel, memory, and runtime. Hide the source body in SolidCraft’s browser to inspect the texture by itself.
 
 ## Source and notices
 

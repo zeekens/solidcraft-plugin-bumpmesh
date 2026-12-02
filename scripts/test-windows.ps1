@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string] $SolidCraftCliPath = 'solidcraft-cli',
-    [string] $PackagePath
+    [string] $PackagePath,
+    [string] $NodePath = 'node'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,6 +83,33 @@ function Assert-ClosedMesh {
 
 }
 
+function Measure-RoundedBoxRelief {
+    param([object] $Mesh)
+
+    $regions = @{}
+    $peak = 0.0
+    foreach ($point in $Mesh.positions) {
+        $x, $y, $z = $point
+        $dx = [Math]::Abs($x - 11.0) - 8.0
+        $dy = [Math]::Abs($y - 8.0) - 5.0
+        $rx = [Math]::Max($dx, 0)
+        $ry = [Math]::Max($dy, 0)
+        $outward = [Math]::Sqrt($rx*$rx + $ry*$ry) + [Math]::Min([Math]::Max($dx,$dy),0) - 3.0
+        if ($z -lt -0.000001 -or $z -gt 10.000001) {
+            throw 'The top or bottom of the rounded box was displaced vertically.'
+        }
+        if ($outward -gt 0.06) {
+            $peak = [Math]::Max($peak, $outward)
+            $region = if ($dx -gt 0 -and $dy -gt 0) { "corner $($x -gt 11),$($y -gt 8)" }
+                      elseif ($dx -gt $dy) { "side X $($x -gt 11)" }
+                      else { "side Y $($y -gt 8)" }
+            $regions[$region] = $true
+        }
+    }
+    if ($regions.Count -ne 8) { throw 'Texture failed to reach all four side walls and four rounded corners.' }
+    return $peak
+}
+
 function Assert-3mfMesh {
     param([string] $Path, [int] $TriangleCount)
 
@@ -146,11 +174,16 @@ $fine = $options.Clone()
 $fine.resolution = 0.9
 $invalid = $options.Clone()
 $invalid.depth = -0.5
+$invalidHeight = $options.Clone()
+$invalidHeight.texture = 'staggered-bricks'
+$invalidHeight.independent_spacing = $true
+$invalidHeight.spacing_v = 0
 $cases = @{
     'roof-tiles' = @{ params = $options; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
     'roof-tiles-fine' = @{ params = $fine; expect = @{ reply = @{ result = @{ name = $meshName; triangles = 14074; vertices = 7039 } }; model = @{ body_count = 2 } } }
     'zero-depth' = @{ params = $zero; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
     'negative-depth' = @{ params = $invalid; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
+    'invalid-independent-height' = @{ params = $invalidHeight; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
 }
 foreach ($case in $cases.GetEnumerator()) {
     $case.Value.entry = 'apply-bumpmesh'
@@ -205,27 +238,7 @@ try {
     if ($mesh.triangles.Count -ne $result[0].result.triangles -or $mesh.triangles.Count -ne 8488) {
         throw 'Unexpected mesh size for the pinned BumpMesh rounded-box fixture.'
     }
-    $regions = @{}
-    $peak = 0.0
-    foreach ($point in $mesh.positions) {
-        $x, $y, $z = $point
-        $dx = [Math]::Abs($x - 11.0) - 8.0
-        $dy = [Math]::Abs($y - 8.0) - 5.0
-        $rx = [Math]::Max($dx, 0)
-        $ry = [Math]::Max($dy, 0)
-        $outward = [Math]::Sqrt($rx*$rx + $ry*$ry) + [Math]::Min([Math]::Max($dx,$dy),0) - 3.0
-        if ($z -lt -0.000001 -or $z -gt 10.000001) {
-            throw 'The top or bottom of the rounded box was displaced vertically.'
-        }
-        if ($outward -gt 0.06) {
-            $peak = [Math]::Max($peak, $outward)
-            $region = if ($dx -gt 0 -and $dy -gt 0) { "corner $($x -gt 11),$($y -gt 8)" }
-                      elseif ($dx -gt $dy) { "side X $($x -gt 11)" }
-                      else { "side Y $($y -gt 8)" }
-            $regions[$region] = $true
-        }
-    }
-    if ($regions.Count -ne 8) { throw 'Texture failed to reach all four side walls and four rounded corners.' }
+    $peak = Measure-RoundedBoxRelief -Mesh $mesh
     Assert-3mfMesh -Path $threeMf -TriangleCount $mesh.triangles.Count
     $stlData = [IO.File]::ReadAllBytes($stl)
     if ($stlData.Length -ne (84 + 50 * $mesh.triangles.Count) -or [BitConverter]::ToUInt32($stlData, 80) -ne $mesh.triangles.Count) {
@@ -248,8 +261,54 @@ try {
         }
         Assert-ClosedMesh -Mesh $sample[1]
     }
+
+    $brick = $options.Clone()
+    $brick.texture = 'staggered-bricks'
+    $brick.resolution = 1.3
+    $placements = [ordered]@{
+        'default' = @{}
+        'linked-height' = @{ independent_spacing = $false; spacing_v = 6.0 }
+        'independent-height' = @{ independent_spacing = $true; spacing_v = 6.0 }
+        'offset-u' = @{ offset_u = 0.19 }
+        'offset-v' = @{ offset_v = -0.23 }
+        'rotation' = @{ rotation = 90 }
+    }
+    $brickGeometry = $null
+    foreach ($placement in $placements.GetEnumerator()) {
+        $brickOptions = $brick.Clone()
+        foreach ($field in $placement.Value.GetEnumerator()) {
+            $brickOptions[$field.Key] = $field.Value
+        }
+        $apply.params.params = $brickOptions
+        $sample = Invoke-DesignScript -Name "brick-$($placement.Key)" -Steps @($apply, $texturedMesh) -Arguments @('--in', $sourceDesign)
+        if ($sample[0].result.name -ne $meshName -or $sample[0].result.triangles -ne $sample[1].triangles.Count) {
+            throw "Unexpected Staggered Bricks mesh for $($placement.Key)."
+        }
+        Assert-ClosedMesh -Mesh $sample[1]
+        $geometry = Get-MeshGeometry -Mesh $sample[1]
+        switch ($placement.Key) {
+            'default' {
+                $brickGeometry = $geometry
+                $null = Measure-RoundedBoxRelief -Mesh $sample[1]
+            }
+            'linked-height' {
+                if ($geometry -ne $brickGeometry) { throw 'Changing the inactive tile height changed the mesh.' }
+            }
+            default {
+                if ($geometry -eq $brickGeometry) { throw "Brick placement $($placement.Key) did not change the mesh." }
+            }
+        }
+    }
+    # Install only after the save/reopen check has exercised the empty plugin folder.
+    $mcpArchive = Join-Path $runDirectory 'mcp-plugin.zip'
+    Compress-Archive -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module) -DestinationPath $mcpArchive
+    $node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    & $node (Join-Path $PSScriptRoot 'test-native-tool.mjs') $solidCraft $emptyPlugins $sourceDesign $manifest.version $mcpArchive
+    if ($LASTEXITCODE -ne 0) { throw 'The SolidCraft MCP plugin regression failed.' }
+
     Write-Host ('Verified the BumpMesh engine on four sides and four corners. {0} closed triangles, {1:F4} mm peak radial relief.' -f $mesh.triangles.Count, $peak)
     Write-Host 'Verified the Twill preset through all seven other projection modes.'
+    Write-Host 'Verified the Staggered Bricks wrap, independent tile height, both offsets, and rotation.'
     Write-Host 'Verified source geometry, Undo/Redo, reopen, selected-body STL and 3MF, and zero depth.'
     Write-Host "Test artifacts are under $runDirectory"
 } finally {

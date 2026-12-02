@@ -17,6 +17,7 @@ The initial prototype targets SolidCraft 0.53.0 on Windows x64. It computes a pr
 | Complete | Upstream BumpMesh pipeline in SolidCraft | The original JavaScript pipeline previews and bakes real preset heightmaps through the native form. The Windows harness verifies the rounded box and all eight exposed projections. |
 | Complete | Windows qualification on three reference shapes | The rounded box, cylinder, and sphere pass native preview, bake, undo, redo, STL and 3MF at 1.1 mm. The rounded box’s 0.9 mm refusal is reproduced and traced to its fuel limit. |
 | Complete | Rounded-box packing optimization | The 0.9 mm box passes native preview, bake, undo, redo, STL and 3MF on Windows at the original 35 billion-unit allowance. Its 3MF model data matches the original high-fuel diagnostic exactly. |
+| Complete | Texture placement and native agent access | The host form and the native MCP tool apply Staggered Bricks with independent tile dimensions, U/V offset and rotation. Windows checks cover the wrap, closed exports and matching desktop and agent geometry. |
 | In progress | Desktop workflow | Broader input, cancellation, and version qualification remain. |
 | Planned | Print-resolution mesh transfer | Qualify a bounded binary read and write interface on a released SolidCraft build. Verify detailed output, retained placement, cancellation, and host-side rejection of invalid input. |
 | Planned | Public release candidate | Geometry and performance fixtures pass, licensed assets and build provenance are documented, and installation, update and removal work on a clean Windows profile. |
@@ -72,6 +73,12 @@ An instrumented run at the stock allowance finished the BumpMesh geometry pipeli
 In `0.4.0-engine.2`, the adapter writes flat vertex and triangle buffers directly and checks edge winding in a packed array. The build also optimizes the linked WebAssembly with the pinned Binaryen tool. The 0.9 mm fixture used 34,342,299,491 fuel units on the Windows CLI, leaving 657,700,509 units of the original allowance. It baked the same 14,074 triangles and 7,039 vertices. The SolidCraft Windows desktop passed preview, bake, undo, redo and selected-body STL and 3MF export. The 3MF model data matched the original high-fuel export byte for byte. The cylinder and sphere passed the same workflow at 1.1 mm and also matched their previous model data. The Windows harness includes the 0.9 mm rounded-box regression at the stock allowance.
 
 Retain the host-owned binary mesh proposal and cancellable background work for larger print-resolution cases. A scoped heightmap picker, surface painting, layers, and stamp placement are separate native interaction work. Use matching BumpMesh presets and settings to qualify each interaction against upstream.
+
+#### Texture placement and native agent access
+
+Version `0.4.0-engine.3` adds Staggered Bricks and exposes the BumpMesh U/V offsets and rotation. The existing `spacing` argument still controls both dimensions by default. Enable `independent_spacing` to set the separate `spacing_v` field. On the rounded-box Windows fixture, a 0.9 mm Outline wrap with 9.5 × 5.75 mm tiles, offsets of 0.25 and −0.125 repeats, 90° rotation and 0.7 mm relief baked 14,074 triangles using the stock limits. The relief reached all four walls and their rounded corners. Preview, undo, redo, STL and 3MF passed. The harness verifies a geometry change for each placement control and rejects zero independent tile height before baking.
+
+An installed and enabled plugin is advertised as `solidcraft-bumpmesh.apply-bumpmesh` through SolidCraft’s Assistant and MCP. A native MCP call connected to the Windows desktop produced exactly the same vertex coordinates and triangle indices as the form with the same settings. The command also ran in a headless MCP session. The Windows regression checks discovery, validation, baking and undo through that native tool. [SolidCraft plugin tool documentation](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugins.md#plugins-as-tools-for-agents)
 
 ### SolidCraft host interface
 

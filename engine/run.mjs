@@ -2,6 +2,7 @@
 import { runExportPipeline } from '../vendor/bumpmesh/js/exportPipeline.js';
 import { buildOutlineWrap, OUTLINE_CUT_STEP_MM } from '../vendor/bumpmesh/js/outlineWrap.js';
 import { MODE_OUTLINE_WRAP } from '../vendor/bumpmesh/js/mapping.js';
+import staggeredBricks from './staggered-bricks.mjs';
 import twill from 'bumpmesh-texture:twill.png';
 import roofTiles from 'bumpmesh-texture:roofTiles.png';
 
@@ -10,7 +11,7 @@ import roofTiles from 'bumpmesh-texture:roofTiles.png';
 globalThis.setTimeout = callback => callback();
 globalThis.performance = { now: () => 0 };
 
-const presets = { twill, 'roof-tiles': roofTiles };
+const presets = { twill, 'roof-tiles': roofTiles, 'staggered-bricks': staggeredBricks };
 const maxTriangles = 16_384;
 const maxVertices = 8_192;
 
@@ -77,10 +78,10 @@ async function texture(request) {
   }
   const settings = {
     mappingMode: options.mapping,
-    scaleU: options.spacing,
-    scaleV: options.spacing,
+    scaleU: options.spacingU,
+    scaleV: options.spacingV,
     amplitude: options.depth,
-    offsetU: 0, offsetV: 0, rotation: 0,
+    offsetU: options.offsetU, offsetV: options.offsetV, rotation: options.rotation,
     refineLength: options.resolution, maxTriangles,
     bottomAngleLimit: options.keep_caps ? 15 : 0,
     topAngleLimit: options.keep_caps ? 15 : 0,
@@ -177,7 +178,8 @@ function assertClosed(vertexCount, triangles) {
 async function apply(parameters) {
   const {
     body, projection = 'outline-wrap', texture: preset = 'twill', spacing = 8, depth = 0.25,
-    resolution = 1.1, keep_caps = true,
+    resolution = 1.1, keep_caps = true, independent_spacing = false, spacing_v = 8,
+    offset_u = 0, offset_v = 0, rotation = 0,
   } = parameters;
   const pick = body?.[0];
   if (body?.length !== 1 || pick.type !== 'body' || typeof pick.name !== 'string' || !pick.name.trim()) {
@@ -189,6 +191,13 @@ async function apply(parameters) {
   }
   if (![spacing, depth, resolution].every(Number.isFinite) || spacing <= 0 || depth < 0 || resolution < 0.25) {
     throw new Error('Use positive spacing, nonnegative relief and at least 0.25 mm mesh resolution.');
+  }
+  if (typeof independent_spacing !== 'boolean' ||
+      (independent_spacing && (!Number.isFinite(spacing_v) || spacing_v <= 0))) {
+    throw new Error('Use a positive tile height when independent tile height is enabled.');
+  }
+  if (![offset_u, offset_v, rotation].every(Number.isFinite)) {
+    throw new Error('Use finite numbers for tile offsets and rotation.');
   }
   const inspectOptions = { bodies: true, measure: false, timeline: false, sketch_counts: false };
   const before = host('document.inspect', inspectOptions);
@@ -203,7 +212,11 @@ async function apply(parameters) {
   }
   assertClosed(sourceVertexCount, sourceTriangles);
   const { preview } = host('plugin.preview', {});
-  const options = { texture: preset, mapping, spacing, depth, resolution: preview ? Math.max(1.6, resolution) : resolution, keep_caps };
+  const options = {
+    texture: preset, mapping, depth, resolution: preview ? Math.max(1.6, resolution) : resolution, keep_caps,
+    spacingU: spacing, spacingV: independent_spacing ? spacing_v : spacing,
+    offsetU: offset_u, offsetV: offset_v, rotation: rotation % 360,
+  };
   const mesh = depth === 0
     ? { positions: source.positions.flat(), triangles: sourceTriangles }
     : await texture({ mesh: source, options });

@@ -1,9 +1,9 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "BumpMesh Surface Texturing",
-  "version": "0.4.0-engine.2",
+  "version": "0.4.0-engine.3",
   "min_host_version": "0.53.0",
-  "description": "Preview and bake BumpMesh relief locally in SolidCraft using the BumpMesh mesh pipeline.",
+  "description": "Apply physical surface relief to one closed top-level body. Wrap, scale and position a tiled BumpMesh texture, then bake a separate mesh while preserving the source body.",
   "capabilities": [
     "commands@0.2"
   ],
@@ -29,7 +29,7 @@
             "body": {
               "type": "array",
               "title": "Body",
-              "description": "Select one visible, closed, top-level body.",
+              "description": "Select one visible, closed, top-level body. Tool calls use one body reference with type body and its exact name, such as [{\"type\":\"body\",\"name\":\"Body1\"}].",
               "minItems": 1,
               "maxItems": 1,
               "x-solidcraft-selection": {
@@ -51,6 +51,10 @@
                 {
                   "const": "roof-tiles",
                   "title": "Roof Tiles"
+                },
+                {
+                  "const": "staggered-bricks",
+                  "title": "Staggered Bricks"
                 }
               ]
             },
@@ -95,10 +99,48 @@
             },
             "spacing": {
               "type": "number",
-              "title": "Tile spacing",
+              "title": "Tile width (U)",
+              "description": "Requested tile width in millimetres. It also sets tile height when independent height is off. Outline wrap fits a whole number of tiles around the body.",
               "unit": "mm",
               "default": 8.0,
               "exclusiveMinimum": 0
+            },
+            "independent_spacing": {
+              "type": "boolean",
+              "title": "Independent tile height",
+              "description": "Enable a separate tile dimension along V.",
+              "default": false
+            },
+            "spacing_v": {
+              "type": "number",
+              "title": "Tile height (V)",
+              "description": "Requested tile height in millimetres when independent tile height is enabled. Staggered Bricks has two courses per tile.",
+              "unit": "mm",
+              "default": 8.0,
+              "exclusiveMinimum": 0,
+              "x-solidcraft-visible-when": {
+                "field": "independent_spacing",
+                "eq": true
+              }
+            },
+            "offset_u": {
+              "type": "number",
+              "title": "U offset (tiles)",
+              "description": "Shift the texture phase along U before rotation, measured in tile repeats. For example, 0.25 is one quarter of a tile.",
+              "default": 0
+            },
+            "offset_v": {
+              "type": "number",
+              "title": "V offset (tiles)",
+              "description": "Shift the texture phase along V before rotation, measured in tile repeats. Negative values are allowed.",
+              "default": 0
+            },
+            "rotation": {
+              "type": "number",
+              "title": "Texture rotation",
+              "description": "Rotate the texture in degrees after applying offsets. Use multiples of 90 degrees to preserve a continuous Outline wrap join.",
+              "unit": "°",
+              "default": 0
             },
             "depth": {
               "type": "number",
