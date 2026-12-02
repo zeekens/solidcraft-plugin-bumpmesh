@@ -110,6 +110,9 @@ $manifest = Get-Content -LiteralPath (Join-Path $package 'plugin.json') -Raw | C
 if ($manifest.id -ne 'solidcraft-bumpmesh' -or $manifest.runtime.module -ne 'solidcraft-bumpmesh.wasm') {
     throw 'The package must contain the solidcraft-bumpmesh prototype.'
 }
+if ($manifest.runtime.limits.fuel -ne 35000000000) {
+    throw 'The fine-resolution regression requires the 35 billion-unit fuel allowance.'
+}
 
 $runDirectory = Join-Path $repo ("target/windows-test/" + [Guid]::NewGuid().ToString('N'))
 $emptyPlugins = Join-Path $runDirectory 'empty-plugins'
@@ -139,10 +142,13 @@ $options = @{
 }
 $zero = $options.Clone()
 $zero.depth = 0
+$fine = $options.Clone()
+$fine.resolution = 0.9
 $invalid = $options.Clone()
 $invalid.depth = -0.5
 $cases = @{
     'roof-tiles' = @{ params = $options; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
+    'roof-tiles-fine' = @{ params = $fine; expect = @{ reply = @{ result = @{ name = $meshName; triangles = 14074; vertices = 7039 } }; model = @{ body_count = 2 } } }
     'zero-depth' = @{ params = $zero; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
     'negative-depth' = @{ params = $invalid; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
 }

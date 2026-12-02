@@ -29,6 +29,7 @@ $engineJs = Join-Path $target 'bumpmesh-engine.js'
 $engineWasm = Join-Path $target 'bumpmesh-engine.wasm'
 $streamWasm = Join-Path $target 'streams.wasm'
 $engineLinked = Join-Path $target 'bumpmesh-engine-linked.wasm'
+$engineOptimized = Join-Path $target 'bumpmesh-engine-optimized.wasm'
 $engineTyped = Join-Path $target 'bumpmesh-engine-typed.wasm'
 $package = Join-Path $target 'plugin/solidcraft-bumpmesh'
 $null = New-Item -ItemType Directory -Force -Path $package
@@ -42,7 +43,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Javy could not compile the bundled BumpMesh en
 if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter did not compile.' }
 & $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-merge') $engineWasm javy $streamWasm wasi_snapshot_preview1 --all-features -o $engineLinked
 if ($LASTEXITCODE -ne 0) { throw 'Could not link BumpMesh to its in-memory streams.' }
-& $wasmTools component embed (Join-Path $repo 'wit/plugin.wit') $engineLinked --world surface-texture -o $engineTyped
+& $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-opt') $engineLinked --all-features -O3 -o $engineOptimized
+if ($LASTEXITCODE -ne 0) { throw 'Could not optimize the linked BumpMesh engine.' }
+& $wasmTools component embed (Join-Path $repo 'wit/plugin.wit') $engineOptimized --world surface-texture -o $engineTyped
 if ($LASTEXITCODE -ne 0) { throw 'Could not attach the SolidCraft interface to the engine module.' }
 & $wasmTools component new $engineTyped -o $component
 if ($LASTEXITCODE -ne 0) { throw 'Could not wrap the SolidCraft plugin component.' }

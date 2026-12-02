@@ -1,7 +1,7 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "BumpMesh Surface Texturing",
-  "version": "0.4.0-engine.1",
+  "version": "0.4.0-engine.2",
   "min_host_version": "0.53.0",
   "description": "Preview and bake BumpMesh relief locally in SolidCraft using the BumpMesh mesh pipeline.",
   "capabilities": [

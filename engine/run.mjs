@@ -2,7 +2,6 @@
 import { runExportPipeline } from '../vendor/bumpmesh/js/exportPipeline.js';
 import { buildOutlineWrap, OUTLINE_CUT_STEP_MM } from '../vendor/bumpmesh/js/outlineWrap.js';
 import { MODE_OUTLINE_WRAP } from '../vendor/bumpmesh/js/mapping.js';
-import { QuantizedPointMap } from '../vendor/bumpmesh/js/meshIndex.js';
 import twill from 'bumpmesh-texture:twill.png';
 import roofTiles from 'bumpmesh-texture:roofTiles.png';
 
@@ -36,21 +35,30 @@ function packMesh(soup) {
   if (soup.length < 36 || soup.length % 9 || soup.length / 9 > maxTriangles) {
     throw new Error('The result exceeds the SolidCraft triangle budget. Use a coarser mesh resolution.');
   }
+  // Write flat buffers in the same order as the first occurrence of each vertex.
   const positions = [];
-  const triangles = [];
-  const map = new QuantizedPointMap(1e6, Math.min(maxVertices, soup.length / 3));
-  for (let i = 0; i < soup.length; i += 9) {
-    const face = [];
-    for (let j = i; j < i + 9; j += 3) {
-      const x = soup[j], y = soup[j + 1], z = soup[j + 2];
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new Error('BumpMesh produced a non-finite vertex.');
-      face.push(map.getOrSet(x, y, z, positions.length));
-      if (map.inserted) positions.push([x, y, z]);
+  const triangles = new Array(soup.length / 3);
+  const vertices = new Map();
+  let vertexCount = 0;
+  for (let i = 0, corner = 0; i < soup.length; i += 3, corner++) {
+    const x = soup[i], y = soup[i + 1], z = soup[i + 2];
+    // The engine supplies Float32 positions, so a finite triple has a finite JS sum.
+    if (!Number.isFinite(x + y + z)) throw new Error('BumpMesh produced a non-finite vertex.');
+    const qx = Math.round(x * 1e6), qy = Math.round(y * 1e6), qz = Math.round(z * 1e6);
+    // Two code units per axis keep typical grid keys exact and fixed length.
+    // Keep an exact textual key for coordinates outside the signed 32-bit grid.
+    const key = (qx | 0) === qx && (qy | 0) === qy && (qz | 0) === qz
+      ? String.fromCharCode(qx, qx >>> 16, qy, qy >>> 16, qz, qz >>> 16)
+      : `wide:${qx},${qy},${qz}`;
+    let vertex = vertices.get(key);
+    if (vertex === undefined) {
+      if (vertexCount === maxVertices) throw new Error('The result exceeds the SolidCraft vertex budget. Use a coarser mesh resolution.');
+      vertex = vertexCount++;
+      vertices.set(key, vertex);
+      positions.push(x, y, z);
     }
-    if (new Set(face).size !== 3) throw new Error('BumpMesh produced a collapsed face. Reduce the relief height.');
-    triangles.push(face);
+    triangles[corner] = vertex;
   }
-  if (positions.length > maxVertices) throw new Error('The result exceeds the SolidCraft vertex budget. Use a coarser mesh resolution.');
   return { positions, triangles };
 }
 
@@ -139,26 +147,31 @@ const projections = new Map([
   ['spherical', 4], ['triplanar', 5], ['box', 6], ['outline-wrap', MODE_OUTLINE_WRAP],
 ]);
 
-function assertClosed(mesh) {
-  const { positions, triangles } = mesh;
-  if (!positions.length || !triangles.length || positions.length > maxVertices || triangles.length > maxTriangles) {
+function assertClosed(vertexCount, triangles) {
+  if (!vertexCount || !triangles.length || vertexCount > maxVertices || triangles.length / 3 > maxTriangles) {
     throw new Error('Select one closed mesh within SolidCraft’s mesh budget.');
   }
-  const edges = new Map();
-  for (const [a, b, c] of triangles) {
-    if ([a, b, c].some(i => !Number.isInteger(i) || i < 0 || i >= positions.length) || a === b || b === c || c === a) {
-      throw new Error('The mesh contains an invalid triangle.');
-    }
-    for (const [x, y] of [[a, b], [b, c], [c, a]]) {
-      const key = Math.min(x, y) * maxVertices + Math.max(x, y);
-      const direction = x < y ? 1 : -1;
-      const previous = edges.get(key);
-      if (previous === undefined) edges.set(key, direction);
-      else if (previous === -direction) edges.set(key, 0);
-      else throw new Error('The mesh has an inconsistent or non-manifold edge.');
+  const edges = new Uint32Array(triangles.length);
+  for (let i = 0; i < triangles.length; i += 3) {
+    const a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+    if (a === b || b === c || c === a) throw new Error('The mesh contains a collapsed face.');
+    let from = c;
+    for (let j = i; j < i + 3; j++) {
+      const to = triangles[j];
+      // The mesh budget bounds the undirected pair to 26 bits. The low bit records winding.
+      edges[j] = from < to ? (from * maxVertices + to) * 2 : (to * maxVertices + from) * 2 + 1;
+      from = to;
     }
   }
-  if (Array.from(edges.values()).some(Boolean)) throw new Error('The mesh has an open edge.');
+  edges.sort();
+  let previousPair = -1;
+  for (let i = 0; i < edges.length; i += 2) {
+    const first = edges[i], second = edges[i + 1];
+    const pair = first >>> 1;
+    if (second === undefined || pair !== (second >>> 1)) throw new Error('The mesh has an open edge.');
+    if (first === second || pair === previousPair) throw new Error('The mesh has an inconsistent or non-manifold edge.');
+    previousPair = pair;
+  }
 }
 
 async function apply(parameters) {
@@ -183,24 +196,32 @@ async function apply(parameters) {
   if (matching.length !== 1 || !matching[0].visible) throw new Error('Select one visible body with an unambiguous name.');
   const source = host('model.mesh', { body: pick.name });
   if (source.component !== 0 || source.frame !== 'component-local-mm') throw new Error('Select a top-level body.');
-  assertClosed(source);
+  const sourceVertexCount = source.positions.length;
+  const sourceTriangles = source.triangles.flat();
+  if (sourceTriangles.some(i => !Number.isInteger(i) || i < 0 || i >= sourceVertexCount)) {
+    throw new Error('The mesh contains an invalid triangle.');
+  }
+  assertClosed(sourceVertexCount, sourceTriangles);
   const { preview } = host('plugin.preview', {});
   const options = { texture: preset, mapping, spacing, depth, resolution: preview ? Math.max(1.6, resolution) : resolution, keep_caps };
-  const mesh = depth === 0 ? source : await texture({ mesh: source, options });
-  assertClosed(mesh);
+  const mesh = depth === 0
+    ? { positions: source.positions.flat(), triangles: sourceTriangles }
+    : await texture({ mesh: source, options });
+  const vertexCount = mesh.positions.length / 3;
+  if (depth !== 0) assertClosed(vertexCount, mesh.triangles);
   const base = `Textured ${pick.name}`;
   const names = new Set(before.bodies.map(item => item.name));
   let name = base;
   for (let suffix = 2; names.has(name); suffix++) name = `${base} ${suffix}`;
   const added = host('timeline.add', { feature: {
     type: 'mesh_import', component: 0, name, body_names: [name], file: 'Generated by BumpMesh',
-    meshes: [{ name, positions: mesh.positions.flat(), triangles: mesh.triangles.flat() }],
+    meshes: [{ name, positions: mesh.positions, triangles: mesh.triangles }],
   }});
   if (added.error) throw new Error(added.error);
   const after = host('document.inspect', inspectOptions);
   const outputs = after.bodies.filter(item => item.feature === added.feature);
   if (outputs.length !== 1) throw new Error('SolidCraft did not create exactly one textured body.');
-  return { feature: added.feature, name: outputs[0].name, vertices: mesh.positions.length, triangles: mesh.triangles.length, preview };
+  return { feature: added.feature, name: outputs[0].name, vertices: vertexCount, triangles: mesh.triangles.length / 3, preview };
 }
 
 function send(fd, text) {
