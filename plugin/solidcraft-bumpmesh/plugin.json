@@ -1,21 +1,30 @@
 {
   "id": "solidcraft-bumpmesh",
-  "name": "Surface Texture Prototype",
-  "version": "0.3.0-outline.1",
+  "name": "BumpMesh Surface Texturing",
+  "version": "0.4.0-engine.1",
   "min_host_version": "0.53.0",
-  "description": "Bake procedural relief into a separate mesh with top-face, cylindrical, triplanar, or BumpMesh outline projection.",
-  "capabilities": ["commands@0.2"],
+  "description": "Preview and bake BumpMesh relief locally in SolidCraft using the BumpMesh mesh pipeline.",
+  "capabilities": [
+    "commands@0.2"
+  ],
   "runtime": {
     "module": "solidcraft-bumpmesh.wasm",
-    "commands": ["document.inspect", "model.mesh", "plugin.preview", "timeline.add"],
+    "commands": [
+      "document.inspect",
+      "model.mesh",
+      "plugin.preview",
+      "timeline.add"
+    ],
     "entries": [
       {
-        "name": "apply",
+        "name": "apply-bumpmesh",
         "effect": "edit",
         "input_schema": {
           "type": "object",
           "x-solidcraft-field-order": "declared",
-          "required": ["body"],
+          "required": [
+            "body"
+          ],
           "properties": {
             "body": {
               "type": "array",
@@ -23,57 +32,108 @@
               "description": "Select one visible, closed, top-level body.",
               "minItems": 1,
               "maxItems": 1,
-              "x-solidcraft-selection": {"version": 1, "accept": ["body"]}
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "body"
+                ]
+              }
             },
-            "pattern": {
+            "texture": {
               "type": "string",
-              "title": "Pattern",
-              "default": "ribs",
+              "title": "BumpMesh texture",
+              "default": "twill",
               "oneOf": [
-                {"const": "ribs", "title": "Ribs"},
-                {"const": "carbon-twill", "title": "Carbon twill"},
-                {"const": "bricks", "title": "Staggered bricks"},
-                {"const": "rounded-bumps", "title": "Rounded bumps"},
-                {"const": "diamond-knurl", "title": "Diamond knurl"}
+                {
+                  "const": "twill",
+                  "title": "Twill"
+                },
+                {
+                  "const": "roof-tiles",
+                  "title": "Roof Tiles"
+                }
               ]
             },
             "projection": {
               "type": "string",
               "title": "Projection",
-              "default": "top",
+              "default": "outline-wrap",
               "oneOf": [
-                {"const": "top", "title": "Top face"},
-                {"const": "cylindrical", "title": "Cylindrical (Z)"},
-                {"const": "outline-wrap", "title": "BumpMesh outline wrap (Z)"},
-                {"const": "triplanar", "title": "Triplanar"}
+                {
+                  "const": "outline-wrap",
+                  "title": "Outline wrap (Z)"
+                },
+                {
+                  "const": "triplanar",
+                  "title": "Triplanar"
+                },
+                {
+                  "const": "box",
+                  "title": "Cubic"
+                },
+                {
+                  "const": "cylindrical",
+                  "title": "Cylindrical"
+                },
+                {
+                  "const": "spherical",
+                  "title": "Spherical"
+                },
+                {
+                  "const": "planar-xy",
+                  "title": "Planar XY"
+                },
+                {
+                  "const": "planar-xz",
+                  "title": "Planar XZ"
+                },
+                {
+                  "const": "planar-yz",
+                  "title": "Planar YZ"
+                }
               ]
             },
-            "scale_mm": {
+            "spacing": {
               "type": "number",
-              "title": "Pattern spacing",
+              "title": "Tile spacing",
               "unit": "mm",
-              "default": 4.0,
+              "default": 8.0,
               "exclusiveMinimum": 0
             },
-            "depth_mm": {
+            "depth": {
               "type": "number",
               "title": "Relief height",
               "unit": "mm",
               "default": 0.25,
               "minimum": 0
             },
-            "resolution_mm": {
+            "resolution": {
               "type": "number",
               "title": "Mesh resolution",
               "unit": "mm",
-              "default": 1.0,
-              "exclusiveMinimum": 0
+              "default": 1.1,
+              "minimum": 0.25
+            },
+            "keep_caps": {
+              "type": "boolean",
+              "title": "Keep top and bottom smooth",
+              "default": true
             }
           }
         },
-        "slots": [{"kind": "ribbon", "name": "Model", "label": "Apply Surface Texture"}]
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Model",
+            "label": "BumpMesh Texture"
+          }
+        ]
       }
     ],
-    "limits": {"fuel": 1000000000, "memory_mib": 32, "deadline_ms": 5000}
+    "limits": {
+      "fuel": 35000000000,
+      "memory_mib": 96,
+      "deadline_ms": 12000
+    }
   }
 }

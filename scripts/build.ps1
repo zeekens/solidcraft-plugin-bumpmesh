@@ -1,15 +1,19 @@
 [CmdletBinding()]
 param(
     [string] $WasmToolsPath = 'wasm-tools',
-    [string] $CargoPath = 'cargo'
+    [string] $NodePath = 'node',
+    [string] $JavyPath = 'javy'
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $repo = Split-Path -Parent $PSScriptRoot
-$cargo = (Get-Command -Name $CargoPath -CommandType Application -ErrorAction Stop).Source
 $wasmTools = (Get-Command -Name $WasmToolsPath -CommandType Application -ErrorAction Stop).Source
+$node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$javy = (Get-Command -Name $JavyPath -CommandType Application -ErrorAction Stop).Source
+$javyVersion = & $javy --version
+if ($LASTEXITCODE -ne 0 -or $javyVersion -ne 'javy 9.1.0') { throw 'This build requires Javy 9.1.0.' }
 $target = Join-Path $repo 'target'
 $sourceManifest = Join-Path $repo 'plugin/solidcraft-bumpmesh/plugin.json'
 $manifest = Get-Content -LiteralPath $sourceManifest -Raw | ConvertFrom-Json
@@ -21,39 +25,27 @@ if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)*$') {
     throw 'The source manifest must have a version suitable for the archive name.'
 }
 
-$saveRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
-$separator = [char]0x1f
-$pathMappings = @()
-if ($env:USERPROFILE) { $pathMappings += @($env:USERPROFILE, '/user') }
-$cargoHome = $env:CARGO_HOME
-if (-not $cargoHome -and $env:USERPROFILE) { $cargoHome = Join-Path $env:USERPROFILE '.cargo' }
-if ($cargoHome) { $pathMappings += @($cargoHome, '/cargo') }
-$pathMappings += @($repo, '/source')
-$remapFlags = for ($index = 0; $index -lt $pathMappings.Count; $index += 2) {
-    $from = $pathMappings[$index]
-    $to = $pathMappings[$index + 1]
-    foreach ($spelling in (@($from, $from.Replace('\', '/')) | Select-Object -Unique)) {
-        "--remap-path-prefix=$spelling=$to"
-    }
-}
-$env:CARGO_ENCODED_RUSTFLAGS = $remapFlags -join $separator
-
-Push-Location -LiteralPath $repo
-try {
-    & $cargo build --locked --release --target wasm32-unknown-unknown --target-dir $target
-    if ($LASTEXITCODE -ne 0) { throw 'Cargo could not build the locked Wasm target.' }
-} finally {
-    Pop-Location
-    $env:CARGO_ENCODED_RUSTFLAGS = $saveRustFlags
-}
-
-$module = Join-Path $target 'wasm32-unknown-unknown/release/solidcraft_bumpmesh.wasm'
+$engineJs = Join-Path $target 'bumpmesh-engine.js'
+$engineWasm = Join-Path $target 'bumpmesh-engine.wasm'
+$streamWasm = Join-Path $target 'streams.wasm'
+$engineLinked = Join-Path $target 'bumpmesh-engine-linked.wasm'
+$engineTyped = Join-Path $target 'bumpmesh-engine-typed.wasm'
 $package = Join-Path $target 'plugin/solidcraft-bumpmesh'
 $null = New-Item -ItemType Directory -Force -Path $package
 $component = Join-Path $package $manifest.runtime.module
 
-& $wasmTools component new $module -o $component
-if ($LASTEXITCODE -ne 0) { throw 'wasm-tools could not wrap the module as a component.' }
+& $node (Join-Path $repo 'engine/bundle.mjs') $engineJs
+if ($LASTEXITCODE -ne 0) { throw 'BumpMesh bundling failed. Install the pinned build dependencies with npm ci --prefix engine.' }
+& $javy build -C deterministic=y -C source=omitted -J event-loop=y -J simd-json-builtins=n $engineJs -o $engineWasm
+if ($LASTEXITCODE -ne 0) { throw 'Javy could not compile the bundled BumpMesh engine.' }
+& $wasmTools parse (Join-Path $repo 'engine/streams.wat') -o $streamWasm
+if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter did not compile.' }
+& $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-merge') $engineWasm javy $streamWasm wasi_snapshot_preview1 --all-features -o $engineLinked
+if ($LASTEXITCODE -ne 0) { throw 'Could not link BumpMesh to its in-memory streams.' }
+& $wasmTools component embed (Join-Path $repo 'wit/plugin.wit') $engineLinked --world surface-texture -o $engineTyped
+if ($LASTEXITCODE -ne 0) { throw 'Could not attach the SolidCraft interface to the engine module.' }
+& $wasmTools component new $engineTyped -o $component
+if ($LASTEXITCODE -ne 0) { throw 'Could not wrap the SolidCraft plugin component.' }
 & $wasmTools validate --features component-model $component
 if ($LASTEXITCODE -ne 0) { throw 'The component failed WebAssembly validation.' }
 
@@ -69,6 +61,11 @@ $packageFiles += $packageLicense
 foreach ($license in @('LICENSE-MIT', 'LICENSE-APACHE')) {
     $packageLicense = Join-Path $package $license
     Copy-Item -LiteralPath (Join-Path $repo "wit/licenses/$license") -Destination $packageLicense
+    $packageFiles += $packageLicense
+}
+foreach ($license in @('THREE-MIT.txt', 'QUICKJS-MIT.txt', 'JAVY-APACHE-LLVM.txt')) {
+    $packageLicense = Join-Path $package $license
+    Copy-Item -LiteralPath (Join-Path $repo "vendor/licenses/$license") -Destination $packageLicense
     $packageFiles += $packageLicense
 }
 

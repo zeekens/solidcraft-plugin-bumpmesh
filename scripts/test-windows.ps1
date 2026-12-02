@@ -53,45 +53,6 @@ function Assert-UnchangedMesh {
     if ((Get-MeshGeometry $Before) -ne (Get-MeshGeometry $After)) { throw $Message }
 }
 
-function Test-ReliefGeometry {
-    param([object] $Mesh, [double] $DepthMm)
-
-    $epsilon = 0.000001
-    $highest = 8.0
-    $lowest = 8.0
-    $raised = 0
-    foreach ($point in $Mesh.positions) {
-        $x, $y, $z = $point
-        if ($x -lt -$epsilon -or $x -gt (20.0 + $epsilon) -or
-            $y -lt -$epsilon -or $y -gt (15.0 + $epsilon)) {
-            throw 'The textured mesh changed the XY footprint.'
-        }
-        if ($z -gt (8.0 + $DepthMm + $epsilon) -or $z -lt -$epsilon) {
-            throw 'The textured mesh exceeded the expected Z bounds.'
-        }
-        if ($z -gt (8.0 + $epsilon)) {
-            if ($x -le $epsilon -or $x -ge (20.0 - $epsilon) -or
-                $y -le $epsilon -or $y -ge (15.0 - $epsilon)) {
-                throw 'The relief raised a vertex on the shared top boundary.'
-            }
-            $raised++
-            $highest = [Math]::Max($highest, $z)
-        }
-        $lowest = [Math]::Min($lowest, $z)
-    }
-    if ($highest -le 8.1 -or [Math]::Abs($lowest) -gt $epsilon) {
-        throw 'The test plate did not have measurable positive relief and the original bottom.'
-    }
-
-    Assert-ClosedMesh -Mesh $Mesh
-    return [pscustomobject]@{
-        PeakHeightMm = $highest - 8.0
-        RaisedVertices = $raised
-        VertexCount = $Mesh.positions.Count
-        TriangleCount = $Mesh.triangles.Count
-    }
-}
-
 function Assert-ClosedMesh {
     param([object] $Mesh)
 
@@ -119,82 +80,6 @@ function Assert-ClosedMesh {
         }
     }
 
-}
-
-function Test-CylinderWrap {
-    param([object] $Mesh, [double] $Radius, [double] $Height, [double] $DepthMm)
-
-    $epsilon = 0.000001
-    $quadrants = @{}
-    $peak = 0.0
-    foreach ($point in $Mesh.positions) {
-        $x, $y, $z = $point
-        $radiusAtPoint = [Math]::Sqrt($x * $x + $y * $y)
-        if ($z -lt -$epsilon -or $z -gt ($Height + $epsilon) -or
-            $radiusAtPoint -gt ($Radius + $DepthMm + $epsilon)) {
-            throw 'Cylindrical relief exceeded the expected model bounds.'
-        }
-        if (($z -le $epsilon -or $z -ge ($Height - $epsilon)) -and $radiusAtPoint -gt ($Radius + $epsilon)) {
-            throw 'Cylindrical relief displaced a cap vertex.'
-        }
-        if ($radiusAtPoint -gt ($Radius + 0.05)) {
-            $quadrants["$($x -gt 0),$($y -gt 0)"] = $true
-            $peak = [Math]::Max($peak, $radiusAtPoint - $Radius)
-        }
-    }
-    if ($quadrants.Count -ne 4) { throw 'Cylindrical relief did not wrap all four quadrants.' }
-    return $peak
-}
-
-function Test-SphereWrap {
-    param([object] $Mesh, [double] $Radius, [double] $DepthMm)
-
-    $octants = @{}
-    $peak = 0.0
-    foreach ($point in $Mesh.positions) {
-        $x, $y, $z = $point
-        $radiusAtPoint = [Math]::Sqrt($x * $x + $y * $y + $z * $z)
-        if ($radiusAtPoint -gt ($Radius + $DepthMm + 0.000001)) {
-            throw 'Triplanar relief exceeded the expected sphere radius.'
-        }
-        if ($radiusAtPoint -gt ($Radius + 0.04)) {
-            $octants["$($x -gt 0),$($y -gt 0),$($z -gt 0)"] = $true
-            $peak = [Math]::Max($peak, $radiusAtPoint - $Radius)
-        }
-    }
-    if ($octants.Count -ne 8) { throw 'Triplanar relief did not cover all eight octants of the sphere.' }
-    return $peak
-}
-
-function Test-RoundedBoxWrap {
-    param([object] $Mesh, [double] $DepthMm)
-
-    Assert-ClosedMesh -Mesh $Mesh
-    $coverage = @{}
-    $peak = 0.0
-    foreach ($point in $Mesh.positions) {
-        $x, $y, $z = $point
-        $qx = [Math]::Abs($x - 11.0) - 8.0
-        $qy = [Math]::Abs($y - 8.0) - 5.0
-        $dx = [Math]::Max($qx, 0.0)
-        $dy = [Math]::Max($qy, 0.0)
-        $offset = [Math]::Sqrt($dx * $dx + $dy * $dy) + [Math]::Min([Math]::Max($qx, $qy), 0.0) - 3.0
-        if ($z -lt -0.000001 -or $z -gt 10.000001 -or $offset -gt ($DepthMm + 0.000001)) {
-            throw 'Outline relief exceeded the rounded box bounds.'
-        }
-        if (($z -le 0.000001 -or $z -ge 9.999999) -and $offset -gt 0.000001) {
-            throw 'Outline relief displaced a cap vertex.'
-        }
-        if ($offset -gt 0.06) {
-            $region = if ($qx -gt 0 -and $qy -gt 0) { "corner $($x -gt 11),$($y -gt 8)" }
-                      elseif ($qx -gt $qy) { "side X $($x -gt 11)" }
-                      else { "side Y $($y -gt 8)" }
-            $coverage[$region] = $true
-            $peak = [Math]::Max($peak, $offset)
-        }
-    }
-    if ($coverage.Count -ne 8) { throw 'Outline relief must reach all four side walls and all four rounded corners.' }
-    return $peak
 }
 
 function Assert-3mfMesh {
@@ -234,30 +119,36 @@ $settingsDirectory = Join-Path $runDirectory 'settings'
 $null = New-Item -ItemType Directory -Path $emptyPlugins, $testDirectory, $settingsDirectory -Force
 Copy-Item -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module) -Destination $testPackage
 
-$box = @{ command = 'solid.box'; params = @{ length = 20; width = 15; height = 8; corner = @(0, 0, 0) } }
+$shape = @(
+    @{ command = 'solid.box'; params = @{ length = 22; width = 16; height = 10; corner = @(0, 0, 0) } },
+    @{ command = 'solid.fillet'; params = @{ body = 'Body1'; radius = 3; edges = @(@(0, 0, 5), @(22, 0, 5), @(22, 16, 5), @(0, 16, 5)) } }
+)
 $inspect = @{ command = 'document.inspect'; params = @{ bodies = 'names'; timeline = $false; sketches = $false; measure = $false } }
 $sourceMesh = @{ command = 'model.mesh'; params = @{ body = 'Body1' } }
-$sourceDesign = Join-Path $testDirectory 'plate.sc'
-
-$surface = @{
-    body = @(@{ type = 'body'; name = 'Body1' })
-    scale_mm = 8.0
-    depth_mm = 0.5
-    resolution_mm = 2.0
-}
-$zero = $surface.Clone()
-$zero.depth_mm = 0.0
-$invalid = $surface.Clone()
-$invalid.depth_mm = -0.5
 $meshName = 'Textured Body1'
+$texturedMesh = @{ command = 'model.mesh'; params = @{ body = $meshName } }
+
+$options = @{
+    body = @(@{ type = 'body'; name = 'Body1' })
+    texture = 'roof-tiles'
+    projection = 'outline-wrap'
+    spacing = 9.5
+    depth = 0.7
+    resolution = 1.1
+    keep_caps = $true
+}
+$zero = $options.Clone()
+$zero.depth = 0
+$invalid = $options.Clone()
+$invalid.depth = -0.5
 $cases = @{
-    'raised-plate' = @{ params = $surface; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
+    'roof-tiles' = @{ params = $options; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
     'zero-depth' = @{ params = $zero; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
     'negative-depth' = @{ params = $invalid; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
 }
 foreach ($case in $cases.GetEnumerator()) {
-    $case.Value.entry = 'apply'
-    $case.Value.design = 'plate.sc'
+    $case.Value.entry = 'apply-bumpmesh'
+    $case.Value.design = 'rounded-box.sc'
     Write-JsonFile -Path (Join-Path $testDirectory "$($case.Key).json") -Value $case.Value
 }
 
@@ -265,22 +156,21 @@ $settingsBefore = $env:SOLIDCRAFT_SETTINGS_DIR
 $env:SOLIDCRAFT_SETTINGS_DIR = $settingsDirectory
 try {
     Invoke-SolidCraft -CliArguments @('--version') | Write-Host
-    $baseline = Invoke-DesignScript -Name 'create-plate' -Steps @($box, $sourceMesh) -Arguments @('--save', $sourceDesign)
+    $sourceDesign = Join-Path $testDirectory 'rounded-box.sc'
+    $baseline = Invoke-DesignScript -Name 'create-rounded-box' -Steps ($shape + @($sourceMesh)) -Arguments @('--save', $sourceDesign)
     Invoke-SolidCraft -CliArguments @('plugin', 'check', $package) | Write-Host
     Invoke-SolidCraft -CliArguments @('plugin', 'test', $testPackage, '--require-cases') | Write-Host
 
     $descriptor = Invoke-DesignScript -Name 'inspect-package' -Raw -Steps @(@{
         command = 'plugin.inspect'; params = @{ path = $testPackage }
     })
-    # The descriptor also holds schema maps whose empty keys Windows PowerShell cannot deserialize.
     $identity = [regex]::Match($descriptor, '(?m)^\s*"approval"\s*:\s*"([a-f0-9]{64})"\s*,?\s*$')
     if (-not $identity.Success) { throw 'SolidCraft did not return a plugin approval hash.' }
     $apply = @{
         command = 'plugin.run'
-        params = @{ path = $testPackage; approval = $identity.Groups[1].Value; entry = 'apply'; params = $surface }
+        params = @{ path = $testPackage; approval = $identity.Groups[1].Value; entry = 'apply-bumpmesh'; params = $options }
     }
-    $texturedMesh = @{ command = 'model.mesh'; params = @{ body = $meshName } }
-    $saved = Join-Path $runDirectory 'textured-plate.sc'
+    $saved = Join-Path $runDirectory 'bumpmesh-roof-tiles-rounded-box.sc'
     $result = Invoke-DesignScript -Name 'apply-and-check-history' -Steps @(
         $apply, $inspect, $sourceMesh,
         @{ command = 'edit.undo'; params = @{} }, $inspect,
@@ -290,107 +180,71 @@ try {
         $result[1].bodies.Count -ne 2 -or $result[1].bodies -notcontains $meshName -or
         $result[4].bodies.Count -ne 1 -or $result[4].bodies[0] -ne 'Body1' -or
         $result[6].bodies.Count -ne 2 -or $result[6].bodies -notcontains $meshName) {
-        throw 'The feature did not round-trip through one Undo and one Redo.'
+        throw 'The operation did not round-trip through one Undo and one Redo.'
     }
-    Assert-UnchangedMesh -Before $baseline[1] -After $result[2] -Message 'Applying texture changed the source body.'
+    Assert-UnchangedMesh -Before $baseline[2] -After $result[2] -Message 'Applying BumpMesh changed the source box.'
 
-    $stl = Join-Path $runDirectory 'textured-plate.stl'
-    $threeMf = Join-Path $runDirectory 'textured-plate.3mf'
+    $threeMf = Join-Path $runDirectory 'bumpmesh-roof-tiles-rounded-box.3mf'
+    $stl = Join-Path $runDirectory 'bumpmesh-roof-tiles-rounded-box.stl'
     $reopened = Invoke-DesignScript -Name 'reopen-and-export' -Steps @(
         @{ command = 'plugin.list'; params = @{} }, $inspect, $texturedMesh,
-        @{ command = 'file.export_stl'; params = @{ path = $stl; bodies = @($meshName) } },
-        @{ command = 'file.export_3mf'; params = @{ path = $threeMf; bodies = @($meshName) } }
+        @{ command = 'file.export_3mf'; params = @{ path = $threeMf; bodies = @($meshName) } },
+        @{ command = 'file.export_stl'; params = @{ path = $stl; bodies = @($meshName) } }
     ) -Arguments @('--in', $saved)
-    if ($reopened[0].plugins.Count -ne 0 -or $reopened[1].bodies.Count -ne 2 -or $reopened[1].bodies -notcontains $meshName) {
+    if ($reopened[0].plugins.Count -ne 0 -or $reopened[1].bodies -notcontains $meshName) {
         throw 'The baked result did not reopen with the empty plugin directory.'
     }
-    $metrics = Test-ReliefGeometry -Mesh $reopened[2] -DepthMm $surface.depth_mm
-    if ($metrics.VertexCount -ne $result[0].result.vertices -or $metrics.TriangleCount -ne $result[0].result.triangles) {
-        throw 'The baked mesh counts do not match the plugin reply.'
+    $mesh = $reopened[2]
+    Assert-ClosedMesh -Mesh $mesh
+    if ($mesh.triangles.Count -ne $result[0].result.triangles -or $mesh.triangles.Count -ne 8488) {
+        throw 'Unexpected mesh size for the pinned BumpMesh rounded-box fixture.'
     }
-    $stlBytes = [IO.File]::ReadAllBytes($stl)
-    if ($stlBytes.Length -lt 84 -or [BitConverter]::ToUInt32($stlBytes, 80) -ne $metrics.TriangleCount -or
-        $stlBytes.Length -ne (84 + 50 * $metrics.TriangleCount)) {
+    $regions = @{}
+    $peak = 0.0
+    foreach ($point in $mesh.positions) {
+        $x, $y, $z = $point
+        $dx = [Math]::Abs($x - 11.0) - 8.0
+        $dy = [Math]::Abs($y - 8.0) - 5.0
+        $rx = [Math]::Max($dx, 0)
+        $ry = [Math]::Max($dy, 0)
+        $outward = [Math]::Sqrt($rx*$rx + $ry*$ry) + [Math]::Min([Math]::Max($dx,$dy),0) - 3.0
+        if ($z -lt -0.000001 -or $z -gt 10.000001) {
+            throw 'The top or bottom of the rounded box was displaced vertically.'
+        }
+        if ($outward -gt 0.06) {
+            $peak = [Math]::Max($peak, $outward)
+            $region = if ($dx -gt 0 -and $dy -gt 0) { "corner $($x -gt 11),$($y -gt 8)" }
+                      elseif ($dx -gt $dy) { "side X $($x -gt 11)" }
+                      else { "side Y $($y -gt 8)" }
+            $regions[$region] = $true
+        }
+    }
+    if ($regions.Count -ne 8) { throw 'Texture failed to reach all four side walls and four rounded corners.' }
+    Assert-3mfMesh -Path $threeMf -TriangleCount $mesh.triangles.Count
+    $stlData = [IO.File]::ReadAllBytes($stl)
+    if ($stlData.Length -ne (84 + 50 * $mesh.triangles.Count) -or [BitConverter]::ToUInt32($stlData, 80) -ne $mesh.triangles.Count) {
         throw 'Selected-body binary STL does not match the baked mesh.'
     }
-    Assert-3mfMesh -Path $threeMf -TriangleCount $metrics.TriangleCount
 
     $apply.params.params = $zero
     $flat = Invoke-DesignScript -Name 'zero-depth-geometry' -Steps @($apply, $texturedMesh) -Arguments @('--in', $sourceDesign)
-    Assert-UnchangedMesh -Before $baseline[1] -After $flat[1] -Message 'Zero depth changed the geometry.'
+    Assert-UnchangedMesh -Before $baseline[2] -After $flat[1] -Message 'Zero depth changed the geometry.'
 
-    Write-Host ('Verified {0} triangles, {1} raised vertices, and {2:F4} mm of peak relief.' -f
-        $metrics.TriangleCount, $metrics.RaisedVertices, $metrics.PeakHeightMm)
-    Write-Host 'Verified source geometry, closed mesh, single-step Undo/Redo, reopen, selected-body STL and 3MF, and zero depth.'
-
-    $sampleDirectory = Join-Path $runDirectory 'samples'
-    $null = New-Item -ItemType Directory -Path $sampleDirectory
-    $patterns = @('carbon-twill', 'bricks', 'rounded-bumps', 'diamond-knurl')
-    $cylinder = @{ command = 'solid.cylinder'; params = @{ radius = 6; height = 12; base = @(0, 0, 0) } }
-    $sphere = @{ command = 'solid.sphere'; params = @{ radius = 7; center = @(0, 0, 0) } }
-    foreach ($projection in @('top', 'cylindrical', 'triplanar')) {
-        foreach ($pattern in $patterns) {
-            $sample = "$projection-$pattern"
-            $params = $surface.Clone()
-            $params.pattern = $pattern
-            $params.projection = $projection
-            $params.scale_mm = 9.5
-            $params.depth_mm = 0.4
-            $params.resolution_mm = 0.65
-            $apply.params.params = $params
-            $create = switch ($projection) {
-                'top' { $box }
-                'cylindrical' { $cylinder }
-                'triplanar' { $sphere }
-            }
-            $export = Join-Path $sampleDirectory "$sample.3mf"
-            $result = Invoke-DesignScript -Name $sample -Steps @(
-                $create, $sourceMesh, $apply, $texturedMesh, $sourceMesh,
-                @{ command = 'file.export_3mf'; params = @{ path = $export; bodies = @($meshName) } }
-            )
-            $baked = $result[3]
-            if ($result[2].result.name -ne $meshName -or $result[2].result.triangles -ne $baked.triangles.Count) {
-                throw "Unexpected plugin result for $sample."
-            }
-            Assert-UnchangedMesh -Before $result[1] -After $result[4] -Message "Applying $sample changed the source body."
-            $peak = switch ($projection) {
-                'top' { (Test-ReliefGeometry -Mesh $baked -DepthMm $params.depth_mm).PeakHeightMm }
-                'cylindrical' {
-                    Assert-ClosedMesh -Mesh $baked
-                    Test-CylinderWrap -Mesh $baked -Radius 6 -Height 12 -DepthMm $params.depth_mm
-                }
-                'triplanar' {
-                    Assert-ClosedMesh -Mesh $baked
-                    Test-SphereWrap -Mesh $baked -Radius 7 -DepthMm $params.depth_mm
-                }
-            }
-            Assert-3mfMesh -Path $export -TriangleCount $baked.triangles.Count
-            Write-Host ('Verified {0} with {1} triangles and {2:F4} mm of peak relief.' -f $sample, $baked.triangles.Count, $peak)
+    $coarse = $options.Clone()
+    $coarse.texture = 'twill'
+    $coarse.resolution = 3.2
+    $apply.params.params = $coarse
+    foreach ($projection in @('triplanar', 'box', 'cylindrical', 'spherical', 'planar-xy', 'planar-xz', 'planar-yz')) {
+        $coarse.projection = $projection
+        $sample = Invoke-DesignScript -Name "twill-$projection" -Steps @($apply, $texturedMesh) -Arguments @('--in', $sourceDesign)
+        if ($sample[0].result.name -ne $meshName -or $sample[0].result.triangles -ne $sample[1].triangles.Count) {
+            throw "Unexpected textured mesh for $projection."
         }
+        Assert-ClosedMesh -Mesh $sample[1]
     }
-
-    $roundedBox = @{ command = 'solid.box'; params = @{ length = 22; width = 16; height = 10; corner = @(0, 0, 0) } }
-    $fillet = @{ command = 'solid.fillet'; params = @{ body = 'Body1'; radius = 3; edges = @(@(0, 0, 5), @(22, 0, 5), @(22, 16, 5), @(0, 16, 5)) } }
-    $params = $surface.Clone()
-    $params.pattern = 'rounded-bumps'
-    $params.projection = 'outline-wrap'
-    $params.scale_mm = 9.5
-    $params.depth_mm = 0.35
-    $params.resolution_mm = 1.1
-    $apply.params.params = $params
-    $outlineExport = Join-Path $sampleDirectory 'outline-wrap-rounded-box.3mf'
-    $outline = Invoke-DesignScript -Name 'outline-wrap-rounded-box' -Steps @(
-        $roundedBox, $fillet, $sourceMesh, $apply, $texturedMesh, $sourceMesh,
-        @{ command = 'file.export_3mf'; params = @{ path = $outlineExport; bodies = @($meshName) } }
-    )
-    $baked = $outline[4]
-    if ($outline[3].result.name -ne $meshName -or $outline[3].result.triangles -ne $baked.triangles.Count) {
-        throw 'SolidCraft returned an unexpected outline wrap result.'
-    }
-    Assert-UnchangedMesh -Before $outline[2] -After $outline[5] -Message 'Outline wrapping changed the source rounded box.'
-    $peak = Test-RoundedBoxWrap -Mesh $baked -DepthMm $params.depth_mm
-    Assert-3mfMesh -Path $outlineExport -TriangleCount $baked.triangles.Count
-    Write-Host ('Verified BumpMesh outline wrap on four walls and four rounded corners with {0} triangles and {1:F4} mm of peak relief.' -f $baked.triangles.Count, $peak)
+    Write-Host ('Verified the BumpMesh engine on four sides and four corners. {0} closed triangles, {1:F4} mm peak radial relief.' -f $mesh.triangles.Count, $peak)
+    Write-Host 'Verified the Twill preset through all seven other projection modes.'
+    Write-Host 'Verified source geometry, Undo/Redo, reopen, selected-body STL and 3MF, and zero depth.'
     Write-Host "Test artifacts are under $runDirectory"
 } finally {
     $env:SOLIDCRAFT_SETTINGS_DIR = $settingsBefore

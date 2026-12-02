@@ -14,6 +14,7 @@ The initial prototype targets SolidCraft 0.53.0 on Windows x64. It computes a pr
 | Complete | Native Rust prototype | A native plugin run displaces a synthetic solid, adds a closed mesh, and passes numeric, undo, redo, reopen and export checks. |
 | Complete | Pattern and curved-surface prototype | Four new textures pass Windows tests in all three projection modes on a plate, cylinder, and sphere. |
 | Complete | BumpMesh outline-wrap experiment | The Rust port matches upstream BumpMesh side UVs at 66 sample points and bakes a wrapped rounded box in SolidCraft on Windows. The experiment branch carries its AGPL source and notices. |
+| Complete | Upstream BumpMesh pipeline in SolidCraft | The original JavaScript pipeline previews and bakes real preset heightmaps through the native form. The Windows harness verifies the rounded box and all eight exposed projections. |
 | In progress | Desktop workflow | Windows ZIP installation, the ribbon form, viewport preview, apply and undo/redo passed. Broader input, cancellation, and version qualification remain. |
 | Planned | Print-resolution mesh transfer | Qualify a bounded binary read and write interface on a released SolidCraft build. Verify detailed output, retained placement, cancellation, and host-side rejection of invalid input. |
 | Planned | Public release candidate | Geometry and performance fixtures pass, licensed assets and build provenance are documented, and installation, update and removal work on a clean Windows profile. |
@@ -43,6 +44,12 @@ The Rust toolchain, dependencies, and WIT declarations are pinned. The plugin gr
 - Start with a few owned procedural patterns. Custom heightmaps and texture assets require a scoped file import, input-size and decode limits, and documented redistribution rights. Keep credentials and network access outside the runtime. Preserve native UI accessibility and resource limits while expanding resolution.
 
 ## Upstream work
+
+### BumpMesh engine integration
+
+The engine experiment bundles upstream JavaScript with Javy. The necessary runtime and its private in-memory streams share a single core WebAssembly memory. The final component imports only SolidCraft’s command, type, and control interfaces. The native form supplies the selected body, bundled heightmap, projection, tile spacing, amplitude, mesh resolution, and cap mask. Its generated body enters the normal feature history and exporters.
+
+The Windows qualification model uses the Roof Tiles preset on a 22 × 16 × 10 mm rounded box. A 1.1 mm resolution produces 8,488 triangles and 0.7000 mm peak relief from a 0.7 mm request. At 0.9 mm the same fixture exceeds the experiment’s fuel limit. These measurements motivate a host-owned binary mesh transfer interface and a cancellable background job for print-resolution runs. A scoped heightmap picker, surface painting, layers, and stamp placement are separate native interaction work. Use matching BumpMesh presets and settings to qualify each interaction against upstream.
 
 ### SolidCraft host interface
 

@@ -1,0 +1,11 @@
+{
+  "name": "solidcraft-bumpmesh-engine-build",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "binaryen": "132.0.0",
+    "esbuild": "0.25.12",
+    "pngjs": "7.0.0",
+    "three": "0.170.0"
+  }
+}
