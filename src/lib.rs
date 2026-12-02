@@ -1,6 +1,9 @@
 #[cfg(any(test, target_arch = "wasm32"))]
 mod displacement;
 
+#[cfg(any(test, target_arch = "wasm32"))]
+mod pattern;
+
 #[cfg(target_arch = "wasm32")]
 mod component {
     use std::collections::BTreeSet;
@@ -8,7 +11,8 @@ mod component {
     use serde::{Deserialize, Serialize, de::DeserializeOwned};
     use serde_json::json;
 
-    use crate::displacement::{IndexedMesh, Options, displace};
+    use crate::displacement::{IndexedMesh, Options, Projection, displace};
+    use crate::pattern::Pattern;
 
     wit_bindgen::generate!({ path: "wit", world: "surface-texture" });
 
@@ -24,6 +28,10 @@ mod component {
     #[serde(deny_unknown_fields)]
     struct Parameters {
         body: Vec<BodyPick>,
+        #[serde(default)]
+        pattern: Pattern,
+        #[serde(default)]
+        projection: Projection,
         #[serde(default = "default_scale")]
         scale_mm: f64,
         #[serde(default = "default_depth")]
@@ -116,6 +124,8 @@ mod component {
                     triangles: source.triangles,
                 },
                 Options {
+                    pattern: parameters.pattern,
+                    projection: parameters.projection,
                     scale_mm: parameters.scale_mm,
                     depth_mm: parameters.depth_mm,
                     resolution_mm: parameters.resolution_mm,

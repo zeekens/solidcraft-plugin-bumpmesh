@@ -1,9 +1,9 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "Surface Texture Prototype",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "min_host_version": "0.53.0",
-  "description": "Create a separate mesh with procedural ridges on a flat upper face.",
+  "description": "Bake procedural relief into a separate mesh with top-face, cylindrical, or triplanar projection.",
   "capabilities": ["commands@0.2"],
   "runtime": {
     "module": "solidcraft-bumpmesh.wasm",
@@ -20,10 +20,32 @@
             "body": {
               "type": "array",
               "title": "Body",
-              "description": "Select one visible top-level body with a flat upper face.",
+              "description": "Select one visible, closed, top-level body.",
               "minItems": 1,
               "maxItems": 1,
               "x-solidcraft-selection": {"version": 1, "accept": ["body"]}
+            },
+            "pattern": {
+              "type": "string",
+              "title": "Pattern",
+              "default": "ribs",
+              "oneOf": [
+                {"const": "ribs", "title": "Ribs"},
+                {"const": "carbon-twill", "title": "Carbon twill"},
+                {"const": "bricks", "title": "Staggered bricks"},
+                {"const": "rounded-bumps", "title": "Rounded bumps"},
+                {"const": "diamond-knurl", "title": "Diamond knurl"}
+              ]
+            },
+            "projection": {
+              "type": "string",
+              "title": "Projection",
+              "default": "top",
+              "oneOf": [
+                {"const": "top", "title": "Top face"},
+                {"const": "cylindrical", "title": "Cylindrical (Z)"},
+                {"const": "triplanar", "title": "Triplanar"}
+              ]
             },
             "scale_mm": {
               "type": "number",

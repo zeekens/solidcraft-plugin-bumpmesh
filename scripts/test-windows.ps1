@@ -83,6 +83,18 @@ function Test-ReliefGeometry {
         throw 'The test plate did not have measurable positive relief and the original bottom.'
     }
 
+    Assert-ClosedMesh -Mesh $Mesh
+    return [pscustomobject]@{
+        PeakHeightMm = $highest - 8.0
+        RaisedVertices = $raised
+        VertexCount = $Mesh.positions.Count
+        TriangleCount = $Mesh.triangles.Count
+    }
+}
+
+function Assert-ClosedMesh {
+    param([object] $Mesh)
+
     $edgeCounts = @{}
     $edgeDirections = @{}
     foreach ($triangle in $Mesh.triangles) {
@@ -107,12 +119,51 @@ function Test-ReliefGeometry {
         }
     }
 
-    return [pscustomobject]@{
-        PeakHeightMm = $highest - 8.0
-        RaisedVertices = $raised
-        VertexCount = $Mesh.positions.Count
-        TriangleCount = $Mesh.triangles.Count
+}
+
+function Test-CylinderWrap {
+    param([object] $Mesh, [double] $Radius, [double] $Height, [double] $DepthMm)
+
+    $epsilon = 0.000001
+    $quadrants = @{}
+    $peak = 0.0
+    foreach ($point in $Mesh.positions) {
+        $x, $y, $z = $point
+        $radiusAtPoint = [Math]::Sqrt($x * $x + $y * $y)
+        if ($z -lt -$epsilon -or $z -gt ($Height + $epsilon) -or
+            $radiusAtPoint -gt ($Radius + $DepthMm + $epsilon)) {
+            throw 'Cylindrical relief exceeded the expected model bounds.'
+        }
+        if (($z -le $epsilon -or $z -ge ($Height - $epsilon)) -and $radiusAtPoint -gt ($Radius + $epsilon)) {
+            throw 'Cylindrical relief displaced a cap vertex.'
+        }
+        if ($radiusAtPoint -gt ($Radius + 0.05)) {
+            $quadrants["$($x -gt 0),$($y -gt 0)"] = $true
+            $peak = [Math]::Max($peak, $radiusAtPoint - $Radius)
+        }
     }
+    if ($quadrants.Count -ne 4) { throw 'Cylindrical relief did not wrap all four quadrants.' }
+    return $peak
+}
+
+function Test-SphereWrap {
+    param([object] $Mesh, [double] $Radius, [double] $DepthMm)
+
+    $octants = @{}
+    $peak = 0.0
+    foreach ($point in $Mesh.positions) {
+        $x, $y, $z = $point
+        $radiusAtPoint = [Math]::Sqrt($x * $x + $y * $y + $z * $z)
+        if ($radiusAtPoint -gt ($Radius + $DepthMm + 0.000001)) {
+            throw 'Triplanar relief exceeded the expected sphere radius.'
+        }
+        if ($radiusAtPoint -gt ($Radius + 0.04)) {
+            $octants["$($x -gt 0),$($y -gt 0),$($z -gt 0)"] = $true
+            $peak = [Math]::Max($peak, $radiusAtPoint - $Radius)
+        }
+    }
+    if ($octants.Count -ne 8) { throw 'Triplanar relief did not cover all eight octants of the sphere.' }
+    return $peak
 }
 
 function Assert-3mfMesh {
@@ -240,6 +291,52 @@ try {
     Write-Host ('Verified {0} triangles, {1} raised vertices, and {2:F4} mm of peak relief.' -f
         $metrics.TriangleCount, $metrics.RaisedVertices, $metrics.PeakHeightMm)
     Write-Host 'Verified source geometry, closed mesh, single-step Undo/Redo, reopen, selected-body STL and 3MF, and zero depth.'
+
+    $sampleDirectory = Join-Path $runDirectory 'samples'
+    $null = New-Item -ItemType Directory -Path $sampleDirectory
+    $patterns = @('carbon-twill', 'bricks', 'rounded-bumps', 'diamond-knurl')
+    $cylinder = @{ command = 'solid.cylinder'; params = @{ radius = 6; height = 12; base = @(0, 0, 0) } }
+    $sphere = @{ command = 'solid.sphere'; params = @{ radius = 7; center = @(0, 0, 0) } }
+    foreach ($projection in @('top', 'cylindrical', 'triplanar')) {
+        foreach ($pattern in $patterns) {
+            $sample = "$projection-$pattern"
+            $params = $surface.Clone()
+            $params.pattern = $pattern
+            $params.projection = $projection
+            $params.scale_mm = 9.5
+            $params.depth_mm = 0.4
+            $params.resolution_mm = 0.65
+            $apply.params.params = $params
+            $create = switch ($projection) {
+                'top' { $box }
+                'cylindrical' { $cylinder }
+                'triplanar' { $sphere }
+            }
+            $export = Join-Path $sampleDirectory "$sample.3mf"
+            $result = Invoke-DesignScript -Name $sample -Steps @(
+                $create, $sourceMesh, $apply, $texturedMesh, $sourceMesh,
+                @{ command = 'file.export_3mf'; params = @{ path = $export; bodies = @($meshName) } }
+            )
+            $baked = $result[3]
+            if ($result[2].result.name -ne $meshName -or $result[2].result.triangles -ne $baked.triangles.Count) {
+                throw "Unexpected plugin result for $sample."
+            }
+            Assert-UnchangedMesh -Before $result[1] -After $result[4] -Message "Applying $sample changed the source body."
+            $peak = switch ($projection) {
+                'top' { (Test-ReliefGeometry -Mesh $baked -DepthMm $params.depth_mm).PeakHeightMm }
+                'cylindrical' {
+                    Assert-ClosedMesh -Mesh $baked
+                    Test-CylinderWrap -Mesh $baked -Radius 6 -Height 12 -DepthMm $params.depth_mm
+                }
+                'triplanar' {
+                    Assert-ClosedMesh -Mesh $baked
+                    Test-SphereWrap -Mesh $baked -Radius 7 -DepthMm $params.depth_mm
+                }
+            }
+            Assert-3mfMesh -Path $export -TriangleCount $baked.triangles.Count
+            Write-Host ('Verified {0} with {1} triangles and {2:F4} mm of peak relief.' -f $sample, $baked.triangles.Count, $peak)
+        }
+    }
     Write-Host "Test artifacts are under $runDirectory"
 } finally {
     $env:SOLIDCRAFT_SETTINGS_DIR = $settingsBefore

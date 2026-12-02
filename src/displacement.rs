@@ -1,4 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::TAU;
+
+use crate::pattern::Pattern;
 
 const MAX_VERTICES: usize = 8_192;
 const MAX_TRIANGLES: usize = 16_384;
@@ -13,9 +16,163 @@ pub(crate) struct IndexedMesh {
 }
 
 pub(crate) struct Options {
+    pub pattern: Pattern,
+    pub projection: Projection,
     pub scale_mm: f64,
     pub depth_mm: f64,
     pub resolution_mm: f64,
+}
+
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(target_arch = "wasm32", derive(serde::Deserialize))]
+#[cfg_attr(target_arch = "wasm32", serde(rename_all = "kebab-case"))]
+pub(crate) enum Projection {
+    #[default]
+    Top,
+    Cylindrical,
+    Triplanar,
+}
+
+enum Mapping {
+    Top {
+        z: f64,
+        origin: [f64; 2],
+    },
+    Cylindrical {
+        center: [f64; 2],
+        base: f64,
+        repeats: f64,
+        tile_width: f64,
+    },
+    Triplanar {
+        origin: [f64; 3],
+    },
+}
+
+impl Mapping {
+    fn new(mesh: &IndexedMesh, options: &Options) -> Result<Self, String> {
+        let mut min = mesh.positions[0];
+        let mut max = min;
+        for &point in &mesh.positions[1..] {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        match options.projection {
+            Projection::Top => {
+                let z = max[2];
+                let origin = mesh
+                    .triangles
+                    .iter()
+                    .filter_map(|&face| {
+                        let [a, b, c] = points(&mesh.positions, face);
+                        (normal(a, b, c)[2] > 0.0 && [a, b, c].iter().all(|p| p[2] == z))
+                            .then(|| [a[0].min(b[0]).min(c[0]), a[1].min(b[1]).min(c[1])])
+                    })
+                    .fold([f64::INFINITY; 2], |[x, y], p| [x.min(p[0]), y.min(p[1])]);
+                Ok(Self::Top { z, origin })
+            }
+            Projection::Cylindrical => {
+                let center = [min[0].midpoint(max[0]), min[1].midpoint(max[1])];
+                let radius = mesh
+                    .positions
+                    .iter()
+                    .map(|p| (p[0] - center[0]).hypot(p[1] - center[1]))
+                    .fold(0.0, f64::max);
+                let circumference = TAU * radius;
+                let repeats = (circumference / options.scale_mm).round().max(1.0);
+                let tile_width = circumference / repeats;
+                if !tile_width.is_finite() || tile_width <= 0.0 {
+                    return Err(
+                        "The body and spacing do not define a usable cylindrical wrap".into(),
+                    );
+                }
+                Ok(Self::Cylindrical {
+                    center,
+                    base: min[2],
+                    repeats,
+                    tile_width,
+                })
+            }
+            Projection::Triplanar => Ok(Self::Triplanar { origin: min }),
+        }
+    }
+
+    fn samples(&self, options: &Options) -> f64 {
+        let tile = match self {
+            Self::Cylindrical { tile_width, .. } => tile_width.min(options.scale_mm),
+            _ => options.scale_mm,
+        };
+        options
+            .resolution_mm
+            .min(tile / options.pattern.samples_per_repeat())
+    }
+
+    fn covers(&self, [a, b, c]: [[f64; 3]; 3]) -> bool {
+        let n = normal(a, b, c);
+        match *self {
+            Self::Top { z, .. } => n[2] > 0.0 && [a, b, c].iter().all(|p| p[2] == z),
+            Self::Cylindrical { center, .. } => {
+                // Leave caps and inward-facing walls alone. The angular map is for
+                // near-vertical exterior surfaces around the body's local Z axis.
+                let Some(n) = unit(n) else { return false };
+                let [x, y] = std::array::from_fn(|i| a[i] / 3.0 + b[i] / 3.0 + c[i] / 3.0);
+                let radial = [x - center[0], y - center[1], 0.0];
+                n[2].abs() < 0.5 && unit(radial).is_some_and(|radial| dot(n, radial) > 0.25)
+            }
+            Self::Triplanar { origin, .. } => {
+                // Leave a flat build-plate face untouched when one is present.
+                !(n[2] < 0.0 && [a, b, c].iter().all(|p| p[2] == origin[2]))
+            }
+        }
+    }
+
+    fn displace_vertex(
+        &self,
+        point: [f64; 3],
+        surface_normal: [f64; 3],
+        options: &Options,
+    ) -> Option<[f64; 3]> {
+        let scale = options.scale_mm;
+        let pattern = options.pattern;
+        let (direction, amount) = match *self {
+            Self::Top { origin, .. } => (
+                [0.0, 0.0, 1.0],
+                pattern.height(
+                    phase(point[0], origin[0], scale),
+                    phase(point[1], origin[1], scale),
+                ),
+            ),
+            Self::Cylindrical {
+                center,
+                base,
+                repeats,
+                ..
+            } => {
+                let [x, y] = [point[0] - center[0], point[1] - center[1]];
+                let direction = unit([x, y, 0.0])?;
+                let u = y.atan2(x) / TAU * repeats;
+                (direction, pattern.height(u, phase(point[2], base, scale)))
+            }
+            Self::Triplanar { origin } => {
+                let direction = unit(surface_normal)?;
+                let [x, y, z] = std::array::from_fn(|i| phase(point[i], origin[i], scale));
+                let weights = direction.map(|axis| axis.powi(4));
+                let heights = [
+                    pattern.height(y, z),
+                    pattern.height(x, z),
+                    pattern.height(x, y),
+                ];
+                (
+                    direction,
+                    dot(weights, heights) / weights.iter().sum::<f64>(),
+                )
+            }
+        };
+        let height = (amount.clamp(0.0, 1.0)) * options.depth_mm;
+        Some(std::array::from_fn(|i| point[i] + direction[i] * height))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -24,9 +181,9 @@ struct Triangle {
     textured: bool,
 }
 
-/// Bake raised sinusoidal ribs in the X direction onto the uppermost +Z plane.
-/// The geometry uses component-local millimetres. Refined edges share their
-/// midpoint with both faces, and vertices along the texture boundary are fixed.
+/// Bake relief into an indexed mesh in component-local millimetres.
+/// Refined edges share their midpoint with both faces, and vertices along a
+/// masked boundary are fixed.
 pub(crate) fn displace(mesh: IndexedMesh, options: Options) -> Result<IndexedMesh, String> {
     if !options.scale_mm.is_finite() || options.scale_mm <= 0.0 {
         return Err("Texture scale must be finite and greater than zero".into());
@@ -42,45 +199,64 @@ pub(crate) fn displace(mesh: IndexedMesh, options: Options) -> Result<IndexedMes
         return Ok(mesh);
     }
 
-    // Sample at least four times per wavelength, even with a coarse mesh setting.
-    let target_edge = options.resolution_mm.min(options.scale_mm / 4.0);
+    let mapping = Mapping::new(&mesh, &options)?;
+    let target_edge = mapping.samples(&options);
     if target_edge == 0.0 {
         return Err("Texture scale is too small to sample".into());
     }
     let mut positions = mesh.positions;
-    let top_z = positions
-        .iter()
-        .map(|p| p[2])
-        .fold(f64::NEG_INFINITY, f64::max);
-    if !(top_z + options.depth_mm).is_finite() {
-        return Err("Texture depth exceeds the coordinate range".into());
-    }
     let faces: Vec<_> = mesh
         .triangles
         .into_iter()
         .map(|vertices| {
-            let [a, b, c] = points(&positions, vertices);
-            let textured = [a, b, c].iter().all(|p| p[2] == top_z) && normal(a, b, c)[2] > 0.0;
+            let textured = mapping.covers(points(&positions, vertices));
             Triangle { vertices, textured }
         })
         .collect();
-    let top_faces = faces.iter().filter(|face| face.textured).count();
-    if top_faces == 0 {
-        return Err("Select a closed body with an upward-facing flat top surface".into());
+    let textured_count = faces.iter().filter(|face| face.textured).count();
+    if textured_count == 0 {
+        return Err(match options.projection {
+            Projection::Top => "Select a closed body with an upward-facing flat top surface",
+            Projection::Cylindrical => {
+                "Cylindrical wrap needs an exterior wall around the local Z axis"
+            }
+            Projection::Triplanar => "No surface is available for triplanar projection",
+        }
+        .into());
     }
 
-    // Seed each selected face with an interior vertex, including when the region
-    // is a single triangle. Its original edges stay intact until refinement.
-    check_budget(positions.len() + top_faces, faces.len() + 2 * top_faces)?;
-    let mut triangles = Vec::with_capacity(faces.len() + 2 * top_faces);
+    // Keep an interior sample even on a single top triangle with a pinned rim.
+    let triangles = if let Mapping::Top { z, .. } = mapping {
+        seed_top(&mut positions, faces, textured_count, z)?
+    } else {
+        faces
+    };
+    let triangles = refine(&mut positions, triangles, target_edge)?;
+    bake_relief(&mut positions, &triangles, &mapping, &options)?;
+    let result = IndexedMesh {
+        positions,
+        triangles: triangles.into_iter().map(|face| face.vertices).collect(),
+    };
+    validate_mesh(&result)?;
+    Ok(result)
+}
+
+fn seed_top(
+    positions: &mut Vec<[f64; 3]>,
+    faces: Vec<Triangle>,
+    count: usize,
+    z: f64,
+) -> Result<Vec<Triangle>, String> {
+    check_budget(positions.len() + count, faces.len() + 2 * count)?;
+    let mut triangles = Vec::with_capacity(faces.len() + 2 * count);
     for face in faces {
         if face.textured {
             let [a, b, c] = face.vertices;
-            let [pa, pb, pc] = points(&positions, face.vertices);
+            let [pa, pb, pc] = points(positions, face.vertices);
             let center = [
                 pa[0] + (pb[0] - pa[0]) / 3.0 + (pc[0] - pa[0]) / 3.0,
                 pa[1] + (pb[1] - pa[1]) / 3.0 + (pc[1] - pa[1]) / 3.0,
-                top_z,
+                z,
             ];
             let i = positions.len() as u32;
             positions.push(center);
@@ -95,14 +271,7 @@ pub(crate) fn displace(mesh: IndexedMesh, options: Options) -> Result<IndexedMes
         }
     }
 
-    let triangles = refine(&mut positions, triangles, target_edge)?;
-    bake_ribs(&mut positions, &triangles, &options)?;
-    let result = IndexedMesh {
-        positions,
-        triangles: triangles.into_iter().map(|face| face.vertices).collect(),
-    };
-    validate_mesh(&result)?;
-    Ok(result)
+    Ok(triangles)
 }
 
 fn check_budget(vertices: usize, triangles: usize) -> Result<(), String> {
@@ -199,9 +368,9 @@ fn refine(
         let mut split_edges = BTreeMap::new();
         for face in triangles.iter().filter(|face| face.textured) {
             for (a, b) in face_edges(face.vertices) {
-                let [ax, ay, _] = positions[a as usize];
-                let [bx, by, _] = positions[b as usize];
-                if (ax - bx).hypot(ay - by) > target_edge {
+                let [ax, ay, az] = positions[a as usize];
+                let [bx, by, bz] = positions[b as usize];
+                if (ax - bx).hypot(ay - by).hypot(az - bz) > target_edge {
                     split_edges.insert((a, b), 0);
                 }
             }
@@ -272,43 +441,78 @@ fn split_face(face: Triangle, splits: [Option<u32>; 3], output: &mut Vec<Triangl
     }
 }
 
-fn bake_ribs(
+fn bake_relief(
     positions: &mut [[f64; 3]],
     triangles: &[Triangle],
+    mapping: &Mapping,
     options: &Options,
 ) -> Result<(), String> {
-    const TOP: u8 = 1;
+    const TEXTURED: u8 = 1;
     const OTHER: u8 = 2;
     let mut face_use = vec![0; positions.len()];
-    for face in triangles {
-        let mask = if face.textured { TOP } else { OTHER };
+    let mut surface_normals = vec![[0.0; 3]; positions.len()];
+    let mut face_normals = Vec::with_capacity(triangles.len());
+    for (index, face) in triangles.iter().enumerate() {
+        let mask = if face.textured { TEXTURED } else { OTHER };
         for vertex in face.vertices {
             face_use[vertex as usize] |= mask;
         }
+        let [a, b, c] = points(positions, face.vertices);
+        let direction = unit(normal(a, b, c))
+            .ok_or_else(|| format!("Refinement produced a degenerate triangle at index {index}"))?;
+        face_normals.push(direction);
+        if face.textured && matches!(mapping, Mapping::Triplanar { .. }) {
+            let corners = [a, b, c];
+            for (slot, &vertex) in face.vertices.iter().enumerate() {
+                let corner = corners[slot];
+                let left = corners[(slot + 1) % 3];
+                let right = corners[(slot + 2) % 3];
+                let a = std::array::from_fn(|i| left[i] - corner[i]);
+                let b = std::array::from_fn(|i| right[i] - corner[i]);
+                let angle = length(normal(corner, left, right)).atan2(dot(a, b));
+                for (sum, component) in surface_normals[vertex as usize].iter_mut().zip(direction) {
+                    *sum += component * angle;
+                }
+            }
+        }
     }
-    let origin_x = positions
-        .iter()
-        .zip(&face_use)
-        .filter(|&(_, &mask)| mask & TOP != 0)
-        .map(|(point, _)| point[0])
-        .fold(f64::INFINITY, f64::min);
-    let origin_phase = origin_x.rem_euclid(options.scale_mm);
     let mut changed = false;
-    for (point, mask) in positions.iter_mut().zip(face_use) {
-        if mask == TOP {
-            let x_phase = point[0].rem_euclid(options.scale_mm);
-            let phase = (x_phase - origin_phase).rem_euclid(options.scale_mm) / options.scale_mm;
-            let weight = (1.0 - (phase * std::f64::consts::TAU).cos()) / 2.0;
-            let lift = options.depth_mm * weight;
-            let z = point[2] + lift;
-            changed |= z > point[2];
-            point[2] = z;
+    for ((point, mask), surface_normal) in positions.iter_mut().zip(face_use).zip(surface_normals) {
+        if mask == TEXTURED {
+            let displaced = mapping.displace_vertex(*point, surface_normal, options)
+                .filter(|p| p.iter().all(|v| v.is_finite()))
+                .ok_or("The projection could not calculate a finite displacement direction on this surface")?;
+            changed |= displaced != *point;
+            *point = displaced;
         }
     }
     if !changed {
         return Err("The requested scale and depth produced no measurable relief".into());
     }
+    for (face, previous) in triangles.iter().zip(face_normals) {
+        let [a, b, c] = points(positions, face.vertices);
+        if unit(normal(a, b, c)).is_none_or(|displaced| dot(previous, displaced) <= 0.0) {
+            return Err("The relief folds the source surface. Reduce the texture depth".into());
+        }
+    }
     Ok(())
+}
+
+fn phase(coordinate: f64, origin: f64, scale: f64) -> f64 {
+    (coordinate.rem_euclid(scale) - origin.rem_euclid(scale)).rem_euclid(scale) / scale
+}
+
+fn length([x, y, z]: [f64; 3]) -> f64 {
+    x.hypot(y).hypot(z)
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn unit(vector: [f64; 3]) -> Option<[f64; 3]> {
+    let magnitude = length(vector);
+    (magnitude.is_finite() && magnitude > 0.0).then(|| vector.map(|v| v / magnitude))
 }
 
 fn points(positions: &[[f64; 3]], indices: [u32; 3]) -> [[f64; 3]; 3] {
@@ -362,8 +566,36 @@ mod tests {
         }
     }
 
+    fn cylinder() -> IndexedMesh {
+        const SEGMENTS: u32 = 24;
+        let mut positions = Vec::new();
+        for z in [0.0, 8.0] {
+            for segment in 0..SEGMENTS {
+                let angle = TAU * f64::from(segment) / f64::from(SEGMENTS);
+                positions.push([6.0 * angle.cos(), 6.0 * angle.sin(), z]);
+            }
+        }
+        positions.extend([[0.0, 0.0, 0.0], [0.0, 0.0, 8.0]]);
+        let mut triangles = Vec::new();
+        for i in 0..SEGMENTS {
+            let j = (i + 1) % SEGMENTS;
+            triangles.extend([
+                [i, j, j + SEGMENTS],
+                [i, j + SEGMENTS, i + SEGMENTS],
+                [2 * SEGMENTS, j, i],
+                [2 * SEGMENTS + 1, i + SEGMENTS, j + SEGMENTS],
+            ]);
+        }
+        IndexedMesh {
+            positions,
+            triangles,
+        }
+    }
+
     fn options(depth_mm: f64) -> Options {
         Options {
+            pattern: Pattern::Ribs,
+            projection: Projection::Top,
             scale_mm: 4.0,
             depth_mm,
             resolution_mm: 1.0,
@@ -397,6 +629,62 @@ mod tests {
     }
 
     #[test]
+    fn cylindrical_wrap_adds_relief_around_all_sides_with_fixed_caps() {
+        let parameters = Options {
+            projection: Projection::Cylindrical,
+            pattern: Pattern::RoundedBumps,
+            scale_mm: 7.5,
+            ..options(0.25)
+        };
+        let source = cylinder();
+        let mapping = Mapping::new(&source, &parameters).unwrap();
+        let seam = [-1e-10, 1e-10].map(|y| {
+            mapping
+                .displace_vertex([-6.0, y, 3.0], [0.0; 3], &parameters)
+                .unwrap()[0]
+        });
+        assert!((seam[0] - seam[1]).abs() < 1e-8);
+        assert!(seam[0] < -6.1);
+
+        let result = displace(cylinder(), parameters).unwrap();
+        assert_eq!(
+            &result.positions[..source.positions.len()],
+            &source.positions
+        );
+        let mut wrapped = [false; 4];
+        for [x, y, z] in result.positions {
+            if x.hypot(y) > 6.05 {
+                assert!(0.0 < z && z < 8.0);
+                wrapped[usize::from(x > 0.0) + 2 * usize::from(y > 0.0)] = true;
+            }
+        }
+        assert!(wrapped.into_iter().all(|side| side));
+    }
+
+    #[test]
+    fn triplanar_relief_moves_outward_and_preserves_a_flat_base() {
+        let result = displace(
+            cylinder(),
+            Options {
+                projection: Projection::Triplanar,
+                pattern: Pattern::Bricks,
+                scale_mm: 6.0,
+                ..options(0.20)
+            },
+        )
+        .unwrap();
+        let mut raised_top = false;
+        let mut raised_side = false;
+        for [x, y, z] in result.positions {
+            assert!(z >= 0.0);
+            assert!(z != 0.0 || x.hypot(y) <= 6.0 + 1e-8);
+            raised_top |= z > 8.1;
+            raised_side |= z < 7.0 && x.hypot(y) > 6.1;
+        }
+        assert!(raised_top && raised_side);
+    }
+
+    #[test]
     fn single_top_triangle_has_an_interior_sample_at_coarse_resolution() {
         let body = IndexedMesh {
             positions: vec![
@@ -411,8 +699,8 @@ mod tests {
             body,
             Options {
                 scale_mm: 16.0,
-                depth_mm: 0.25,
                 resolution_mm: 4.0,
+                ..options(0.25)
             },
         )
         .unwrap();
