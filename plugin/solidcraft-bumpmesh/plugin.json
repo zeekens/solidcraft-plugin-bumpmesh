@@ -1,0 +1,56 @@
+{
+  "id": "solidcraft-bumpmesh",
+  "name": "Surface Texture Prototype",
+  "version": "0.1.0",
+  "min_host_version": "0.53.0",
+  "description": "Create a separate mesh with procedural ridges on a flat upper face.",
+  "capabilities": ["commands@0.2"],
+  "runtime": {
+    "module": "solidcraft-bumpmesh.wasm",
+    "commands": ["document.inspect", "model.mesh", "plugin.preview", "timeline.add"],
+    "entries": [
+      {
+        "name": "apply",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "x-solidcraft-field-order": "declared",
+          "required": ["body"],
+          "properties": {
+            "body": {
+              "type": "array",
+              "title": "Body",
+              "description": "Select one visible top-level body with a flat upper face.",
+              "minItems": 1,
+              "maxItems": 1,
+              "x-solidcraft-selection": {"version": 1, "accept": ["body"]}
+            },
+            "scale_mm": {
+              "type": "number",
+              "title": "Pattern spacing",
+              "unit": "mm",
+              "default": 4.0,
+              "exclusiveMinimum": 0
+            },
+            "depth_mm": {
+              "type": "number",
+              "title": "Relief height",
+              "unit": "mm",
+              "default": 0.25,
+              "minimum": 0
+            },
+            "resolution_mm": {
+              "type": "number",
+              "title": "Mesh resolution",
+              "unit": "mm",
+              "default": 1.0,
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "slots": [{"kind": "ribbon", "name": "Model", "label": "Apply Surface Texture"}]
+      }
+    ],
+    "limits": {"fuel": 1000000000, "memory_mib": 32, "deadline_ms": 5000}
+  }
+}

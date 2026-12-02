@@ -4,26 +4,31 @@
 
 Build an installable SolidCraft command named **Apply Surface Texture**. Use the existing ribbon, selection controls, and viewport. The user selects a body, chooses a pattern, sets its scale and depth in millimetres, and applies the result as a separate printable mesh. The source body stays editable. Applying the texture is one undoable operation. Normal SolidCraft export writes the textured body to STL or 3MF. The plugin runs entirely in SolidCraft’s sandbox with no account, browser, companion process, or credentials.
 
-The first supported host will be a qualified Windows x64 SolidCraft build, using 0.53.0 for the initial prototype. A headless test on that build passed an already displaced, 2,966-triangle mesh through a small WebAssembly command plugin. The plugin read the source body mesh and inserted a new native mesh feature. Undo, redo, save, reopen without the plugin, and selected-body 3MF export worked. The experiment used precomputed displacement and did not verify viewport preview. Two JavaScript component toolchains tested on Windows did not produce a usable guest for this build. Start with Rust compiled to a single-memory WebAssembly component. [SolidCraft 0.53.0 runtime](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugin-runtime.md) · [Plugin author guide](https://docs.solidcraft.io/dev/plugins.html)
+The initial prototype targets SolidCraft 0.53.0 on Windows x64. It computes a procedural pattern in a single-memory Rust WebAssembly component and inserts the result as an embedded native mesh. It uses SolidCraft’s component-local mesh coordinates in millimetres. [SolidCraft 0.53.0 runtime](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugin-runtime.md) · [Plugin author guide](https://docs.solidcraft.io/dev/plugins.html)
 
 ## Milestones
 
 | State | Milestone | Exit evidence |
 | --- | --- | --- |
 | Complete | Repository bootstrap | Ignore rules precede the plan in history. The plan records the host experiment and release boundaries. |
-| Next | Native Rust prototype | The plugin reads a synthetic solid, computes visible displacement in Wasm, and inserts a native mesh. Verify numeric displacement, closed geometry, undo, redo, save, and reopen. |
-| Planned | Desktop workflow | Real Windows installation, selection, coarse preview, apply, cancel, configuration, and selected-body export all work through SolidCraft’s UI. |
+| Complete | Native Rust prototype | A native plugin run displaces a synthetic solid, adds a closed mesh, and passes numeric, undo, redo, reopen and export checks. |
+| In progress | Desktop workflow | Windows ZIP installation, the ribbon form, viewport preview, apply and undo/redo passed. Broader input, cancellation, and version qualification remain. |
 | Planned | Print-resolution mesh transfer | Qualify a bounded binary read and write interface on a released SolidCraft build. Verify detailed output, retained placement, cancellation, and host-side rejection of invalid input. |
 | Planned | Public release candidate | Geometry and performance fixtures pass, licensed assets and build provenance are documented, and installation, update and removal work on a clean Windows profile. |
 
-## Native prototype
+## Prototype implementation
 
-1. Create a minimal Rust command component and manifest, pin the matching SolidCraft WIT and build tools, and add a documented local `plugin check` and `plugin test --require-cases` workflow. Compile with no WASI imports. Request only the native commands and capabilities the component uses.
-2. Read the selected body through `model.mesh`. Use indexed positions and component-local millimetres. Begin with a single top-level body. Reject unsupported placement or ambiguous identity with a clear message. Use `timeline.add` with an embedded native mesh for the prototype output.
-3. Generate one deterministic procedural pattern. Subdivide to a bounded resolution and displace shared vertices along a consistently defined normal. Establish measurable displacement on a flat fixture and conformity at the boundary with an untextured region. Use a zero-height control and verify closedness, valid triangle indices, consistent winding and absence of degenerate triangles.
-4. Commit the textured result as a separate mesh. Preserve the source body, document units, placement, and undo semantics. Run export and reopen tests without loading the plugin. Fail cleanly if the input, estimated work, or serialized output exceeds a host limit. Test cancellation and stale design changes before advertising either behavior.
+The command reads one visible top-level body through `model.mesh` and uses `timeline.add` to create the textured copy. It applies periodic positive-Z relief to triangles on the uppermost flat plane. Shared midpoint indices keep refinement conforming where the textured region meets its neighbours. Perimeter vertices stay fixed. A zero-height run copies the original mesh geometry.
+
+The Rust toolchain, dependencies, and WIT declarations are pinned. The plugin grants access only to the native commands it uses, and the Wasm component has no WASI imports. The build remaps local source paths before packaging to keep user and workspace paths out of compiler strings.
 
 `model.mesh` currently returns at most 8,192 distinct vertices and 16,384 triangles. The plugin boundary allows 1 MiB per command argument or result, so payload size can be reached below either triangle count. `timeline.add` is suitable for the bounded prototype. Publish its actual range after measurement. [Mesh input and runtime limits](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugin-runtime.md)
+
+### Windows verification
+
+- The SolidCraft 0.53.0 CLI harness verified 694 triangles, 297 raised vertices, and 0.4995 mm of peak relief on a synthetic 20 × 15 × 8 mm plate with a 0.5 mm request. It also checked the pinned boundary, consistent winding, open edges, unchanged source, zero depth, negative-depth rejection, undo, redo, and save/reopen with an empty plugin directory. Both selected-body STL and 3MF exports matched the mesh triangle count.
+- The Windows desktop app installed the ZIP and ran the ribbon command on a 20 × 16 × 8 mm plate with the default settings. Viewport preview left the design untouched. Applying produced a 2,684-triangle mesh with a top height of 8.25 mm. Undo and redo affected only the textured copy.
+- Five Rust unit tests cover deterministic relief, the fixed perimeter, zero height, coarse sampling on a single top triangle, and invalid or over-budget geometry. The test scripts generate all CAD fixtures locally.
 
 ## Desktop workflow and printable geometry
 
