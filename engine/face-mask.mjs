@@ -5,16 +5,13 @@ const hitTolerance = 1.1 * sourceTolerance;
 const rayOffset = 1.3 * sourceTolerance;
 const triangleBatch = 128;
 
-export function excludedFaceIds(picks, bodyName) {
-  if (!Array.isArray(picks) || picks.length > 128) throw new Error('Pick up to 128 faces to keep smooth.');
-  const faces = new Set();
+export function validateFacePicks(picks, bodyName, label) {
+  if (!Array.isArray(picks) || picks.length > 128) throw new Error(`Pick up to 128 faces in ${label}.`);
   for (const pick of picks) {
     if (pick?.type !== 'face' || pick.body !== bodyName || !Number.isSafeInteger(pick.index) || pick.index < 0) {
-      throw new Error('Pick excluded faces on the body selected for texturing.');
+      throw new Error(`Pick ${label} on the body selected for texturing.`);
     }
-    faces.add(pick.index);
   }
-  return faces;
 }
 
 function triangleFrame(positions, [a, b, c]) {
@@ -23,7 +20,7 @@ function triangleFrame(positions, [a, b, c]) {
   const vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2];
   const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
   const length = Math.hypot(nx, ny, nz);
-  if (!length) throw new Error('A degenerate source triangle prevents reliable face exclusion.');
+  if (!length) throw new Error('A degenerate source triangle prevents reliable surface selection.');
   return {
     center: p.map((coord, axis) => (coord + q[axis] + r[axis]) / 3),
     normal: [nx / length, ny / length, nz / length],
@@ -44,10 +41,10 @@ function matchingFace({ center, normal }, forward, reverse, body) {
   return face;
 }
 
-export function buildFaceMask(mesh, faces, pickRays) {
+function assignCadFaces(mesh, requested, pickRays) {
   const { positions, triangles, body } = mesh;
-  const weights = new Float32Array(triangles.length * 3);
-  const outstanding = new Set(faces);
+  const assigned = new Uint32Array(triangles.length);
+  const outstanding = new Set(requested);
   for (let start = 0; start < triangles.length; start += triangleBatch) {
     const frames = triangles.slice(start, start + triangleBatch).map(triangle => triangleFrame(positions, triangle));
     const rays = [];
@@ -61,14 +58,110 @@ export function buildFaceMask(mesh, faces, pickRays) {
     const { hits } = pickRays(rays);
     for (let i = 0; i < frames.length; i++) {
       const face = matchingFace(frames[i], hits[2 * i], hits[2 * i + 1], body);
-      if (face === undefined) throw new Error('SolidCraft could not match the mesh to its CAD faces reliably. Clear the face exclusions to texture the whole body.');
-      if (faces.has(face)) {
-        outstanding.delete(face);
-        const corner = 3 * (start + i);
-        weights[corner] = weights[corner + 1] = weights[corner + 2] = 1;
-      }
+      if (face === undefined) throw new Error('SolidCraft could not match the mesh to its CAD faces reliably. Use Connected fill or clear the CAD face picks.');
+      assigned[start + i] = face;
+      outstanding.delete(face);
     }
   }
-  if (outstanding.size) throw new Error('An excluded face is missing from this body. Pick the face again.');
+  if (outstanding.size) throw new Error('A selected CAD face is missing from this body. Pick the face again.');
+  return assigned;
+}
+
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+function distanceSquared(point, corners, normal) {
+  // The orthogonal projection is inside when the point is to the left of
+  // every oriented edge. Otherwise the closest point lies on an edge.
+  let inside = true;
+  let closestEdge = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const from = corners[i];
+    const side = sub(corners[(i + 1) % 3], from);
+    const delta = sub(point, from);
+    if (dot(cross(side, delta), normal) < 0) inside = false;
+    const along = Math.max(0, Math.min(1, dot(delta, side) / dot(side, side)));
+    const offset = delta.map((value, axis) => value - along * side[axis]);
+    closestEdge = Math.min(closestEdge, dot(offset, offset));
+  }
+  return inside ? dot(sub(point, corners[0]), normal) ** 2 : closestEdge;
+}
+
+function seedTriangle(point, positions, triangles, normals) {
+  if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
+    throw new Error('Pick a point inside each surface to fill.');
+  }
+  let nearest = -1;
+  let best = hitTolerance ** 2;
+  for (let index = 0; index < triangles.length; index++) {
+    const [a, b, c] = triangles[index].map(vertex => positions[vertex]);
+    if (point.some((value, axis) => value < Math.min(a[axis], b[axis], c[axis]) - hitTolerance ||
+        value > Math.max(a[axis], b[axis], c[axis]) + hitTolerance)) continue;
+    const distance = distanceSquared(point, [a, b, c], normals[index]);
+    if (distance < best) {
+      best = distance;
+      nearest = index;
+    }
+  }
+  if (nearest < 0) throw new Error('The fill point no longer lies on the selected body. Pick the surface again.');
+  return nearest;
+}
+
+function floodConnected({ positions, triangles }, picks, angle, blocked) {
+  const normals = triangles.map(triangle => triangleFrame(positions, triangle).normal);
+  const minDot = Math.cos(angle * Math.PI / 180) - 1e-12;
+  const neighbors = Array.from({ length: triangles.length }, () => []);
+  const edges = new Map();
+  for (let index = 0; index < triangles.length; index++) {
+    let from = triangles[index][2];
+    for (const to of triangles[index]) {
+      // Closed-source validation ensures every undirected edge has exactly two sides.
+      const key = Math.min(from, to) * positions.length + Math.max(from, to);
+      const other = edges.get(key);
+      if (other === undefined) edges.set(key, index);
+      else if (!blocked[index] && !blocked[other] && dot(normals[index], normals[other]) >= minDot) {
+        neighbors[index].push(other);
+        neighbors[other].push(index);
+      }
+      from = to;
+    }
+  }
+  const included = new Uint8Array(triangles.length);
+  const queue = [];
+  for (const pick of picks) {
+    const seed = seedTriangle(pick.point, positions, triangles, normals);
+    if (blocked[seed]) throw new Error('A fill point is on an excluded face. Pick another point or remove the exclusion.');
+    if (included[seed]) continue;
+    included[seed] = 1;
+    queue.push(seed);
+  }
+  for (let next = 0; next < queue.length; next++) {
+    for (const neighbor of neighbors[queue[next]]) {
+      if (included[neighbor]) continue;
+      included[neighbor] = 1;
+      queue.push(neighbor);
+    }
+  }
+  return included;
+}
+
+export function buildFaceMask(mesh, { coverage, picks, excluded, angle }, pickRays) {
+  const pickedFaces = new Set(coverage === 'selected-surfaces' ? picks.map(pick => pick.index) : []);
+  const requestedFaces = new Set([...pickedFaces, ...excluded]);
+  const ownership = requestedFaces.size ? assignCadFaces(mesh, requestedFaces, pickRays) : null;
+  const blocked = new Uint8Array(mesh.triangles.length);
+  if (excluded.size) {
+    for (let index = 0; index < blocked.length; index++) blocked[index] = excluded.has(ownership[index]);
+  }
+  const filled = coverage === 'connected-fill' ? floodConnected(mesh, picks, angle, blocked) : null;
+  const weights = new Float32Array(mesh.triangles.length * 3);
+  let active = 0;
+  for (let index = 0; index < blocked.length; index++) {
+    const selected = filled ? filled[index] : !pickedFaces.size || pickedFaces.has(ownership[index]);
+    if (selected && !blocked[index]) active++;
+    else weights.fill(1, index * 3, index * 3 + 3);
+  }
+  if (coverage !== 'whole-body' && !active) throw new Error('Pick at least one surface that is not excluded.');
   return weights;
 }

@@ -3,7 +3,7 @@ import { runExportPipeline } from '../vendor/bumpmesh/js/exportPipeline.js';
 import { buildOutlineWrap, OUTLINE_CUT_STEP_MM } from '../vendor/bumpmesh/js/outlineWrap.js';
 import { MODE_OUTLINE_WRAP } from '../vendor/bumpmesh/js/mapping.js';
 import presets from 'bumpmesh:textures';
-import { buildFaceMask, excludedFaceIds, sourceTolerance } from './face-mask.mjs';
+import { buildFaceMask, sourceTolerance, validateFacePicks } from './face-mask.mjs';
 
 // Pipeline yields are only scheduling hints. The SolidCraft guest uses its
 // own bounded job, and the engine has neither a real clock nor a timer service.
@@ -62,12 +62,11 @@ function packMesh(soup) {
 }
 
 async function texture(request) {
-  const { mesh, options, excluded } = request;
+  const { mesh, options, faceWeights } = request;
   const { width, height, pixels } = presets[options.texture];
   // BumpMesh samples only the red channel. Decode the chosen map once per run.
   const data = new Uint8Array(4 * pixels.length);
   for (let i = 0; i < pixels.length; i++) data[4 * i] = pixels.charCodeAt(i);
-  const faceWeights = excluded.size ? buildFaceMask(mesh, excluded, rays => host('view.pick', { rays, all: true })) : null;
   const bounds = boundsOf(mesh.positions);
   const positions = new Float32Array(mesh.triangles.length * 9);
   let at = 0;
@@ -180,13 +179,22 @@ async function apply(parameters) {
   const {
     body, projection = 'outline-wrap', texture: preset = 'twill', spacing = 8, depth = 0.25,
     resolution = 1.1, keep_caps = true, independent_spacing = false, spacing_v = 8,
-    offset_u = 0, offset_v = 0, rotation = 0, exclude_faces = [],
+    offset_u = 0, offset_v = 0, rotation = 0, exclude_faces = [], include_faces = [],
+    coverage = 'whole-body', fill_angle = 20,
   } = parameters;
   const pick = Array.isArray(body) && body.length === 1 ? body[0] : null;
   if (pick?.type !== 'body' || typeof pick.name !== 'string' || !pick.name.trim()) {
     throw new Error('Select exactly one body.');
   }
-  const excluded = excludedFaceIds(exclude_faces, pick.name);
+  validateFacePicks(exclude_faces, pick.name, 'excluded faces');
+  if (!['whole-body', 'selected-surfaces', 'connected-fill'].includes(coverage)) throw new Error('Choose a texture coverage mode.');
+  if (coverage !== 'whole-body') {
+    validateFacePicks(include_faces, pick.name, 'surfaces to texture');
+    if (!include_faces.length) throw new Error('Pick at least one surface to texture.');
+  }
+  if (coverage === 'connected-fill' && (!Number.isFinite(fill_angle) || fill_angle < 0 || fill_angle > 180)) {
+    throw new Error('Use a fill angle between 0 and 180 degrees.');
+  }
   const mapping = projections.get(projection);
   if (mapping === undefined || !Object.hasOwn(presets, preset) || typeof keep_caps !== 'boolean') {
     throw new Error('Choose a BumpMesh projection and bundled heightmap.');
@@ -215,13 +223,17 @@ async function apply(parameters) {
   assertClosed(sourceVertexCount, sourceTriangles);
   const { preview } = host('plugin.preview', {});
   const options = {
-    texture: preset, mapping, depth, resolution: preview ? Math.max(1.6, resolution) : resolution, keep_caps,
+    texture: preset, mapping, depth, resolution: preview ? Math.max(1.6, resolution) : resolution,
+    keep_caps: coverage === 'whole-body' && keep_caps,
     spacingU: spacing, spacingV: independent_spacing ? spacing_v : spacing,
     offsetU: offset_u, offsetV: offset_v, rotation: rotation % 360,
   };
+  const mask = { coverage, picks: include_faces, excluded: new Set(exclude_faces.map(face => face.index)), angle: fill_angle };
+  const faceWeights = coverage !== 'whole-body' || (depth > 0 && mask.excluded.size)
+    ? buildFaceMask(source, mask, rays => host('view.pick', { rays, all: true })) : null;
   const mesh = depth === 0
     ? { positions: source.positions.flat(), triangles: sourceTriangles }
-    : await texture({ mesh: source, options, excluded });
+    : await texture({ mesh: source, options, faceWeights });
   const vertexCount = mesh.positions.length / 3;
   if (depth !== 0) assertClosed(vertexCount, mesh.triangles);
   const base = `Textured ${pick.name}`;

@@ -1,9 +1,9 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "BumpMesh Surface Texturing",
-  "version": "0.5.0-catalog.1",
+  "version": "0.6.0-surfaces.1",
   "min_host_version": "0.53.0",
-  "description": "Apply physical surface relief to one closed top-level body. Browse the local BumpMesh texture catalog, position the pattern and pick CAD faces to keep smooth. Bake a separate mesh while preserving the source body.",
+  "description": "Apply physical surface relief to one closed top-level body. Texture the whole body, pick CAD faces, or fill connected surfaces from viewport picks. Bake a separate mesh while preserving the source body.",
   "capabilities": [
     "commands@0.2"
   ],
@@ -38,6 +38,44 @@
                 "accept": [
                   "body"
                 ]
+              }
+            },
+            "coverage": {
+              "type": "string",
+              "title": "Texture coverage",
+              "default": "whole-body",
+              "oneOf": [
+                { "const": "whole-body", "title": "Whole body" },
+                { "const": "selected-surfaces", "title": "Selected surfaces" },
+                { "const": "connected-fill", "title": "Connected fill" }
+              ]
+            },
+            "include_faces": {
+              "type": "array",
+              "title": "Surfaces to texture",
+              "description": "Click CAD faces, or click a starting point inside a surface in Connected fill. Use Connected fill for imported meshes such as STL and 3MF. Agent calls use face references from model.faces with a surface point for Connected fill.",
+              "minItems": 1,
+              "maxItems": 128,
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": ["face"]
+              },
+              "x-solidcraft-visible-when": {
+                "field": "coverage",
+                "in": ["selected-surfaces", "connected-fill"]
+              }
+            },
+            "fill_angle": {
+              "type": "number",
+              "title": "Maximum fill angle",
+              "description": "Fill crosses shared edges up to this angle. Raise it to cross more curved surfaces or sharp corners.",
+              "unit": "°",
+              "default": 20,
+              "minimum": 0,
+              "maximum": 180,
+              "x-solidcraft-visible-when": {
+                "field": "coverage",
+                "eq": "connected-fill"
               }
             },
             "exclude_faces": {
@@ -158,7 +196,11 @@
             "keep_caps": {
               "type": "boolean",
               "title": "Keep top and bottom smooth",
-              "default": true
+              "default": true,
+              "x-solidcraft-visible-when": {
+                "field": "coverage",
+                "eq": "whole-body"
+              }
             }
           }
         },

@@ -76,6 +76,8 @@ try {
   assert(fields.texture.oneOf.some(option => option.const === 'brick'));
   assert(!fields.texture.oneOf.some(option => option.const === 'staggered-bricks'));
   assert.deepEqual(fields.exclude_faces['x-solidcraft-selection'].accept, ['face']);
+  assert.deepEqual(fields.include_faces['x-solidcraft-selection'].accept, ['face']);
+  assert.deepEqual(fields.coverage.oneOf.map(option => option.const), ['whole-body', 'selected-surfaces', 'connected-fill']);
   for (const field of ['body', 'spacing', 'spacing_v', 'independent_spacing', 'offset_u', 'offset_v', 'rotation']) {
     assert(Object.hasOwn(fields, field), `MCP is missing the ${field} input.`);
   }
@@ -101,6 +103,26 @@ try {
   assert.deepEqual((await bodies()).sort(), ['Body1', 'Textured Body1']);
   resultOf(await call('execute', { command: 'edit.undo', params: {} }));
   assert.deepEqual(await bodies(), ['Body1']);
+
+  const top = faces.find(face => face.plane_normal?.[2] > 0.99);
+  assert(top, 'No top face was available to texture.');
+  const topPick = { type: 'face', body: 'Body1', index: top.index, point: top.point };
+  const selected = { ...options, coverage: 'selected-surfaces', projection: 'planar-xy', rotation: 0 };
+  const missingSurface = await call(name, selected);
+  assert(missingSurface.isError && /include_faces|surface/i.test(JSON.stringify(missingSurface.content)));
+  const fill = { ...selected, coverage: 'connected-fill', include_faces: [topPick] };
+  const invalidSeed = await call(name, { ...fill, include_faces: [{ ...topPick, point: [1000, 1000, 1000] }] });
+  assert(invalidSeed.isError && /fill point/i.test(JSON.stringify(invalidSeed.content)));
+  assert.deepEqual(await bodies(), ['Body1']);
+  for (const settings of [{ ...selected, include_faces: [topPick] }, fill]) {
+    const baked = resultOf(await call(name, settings)).result;
+    const mesh = resultOf(await call('execute', { command: 'model.mesh', params: { body: baked.name } }));
+    assert(mesh.positions.some(([, , z]) => z > 10.06), `No top relief for ${settings.coverage}.`);
+    assert(mesh.positions.every(([x, y, z]) => x >= -1e-5 && x <= 22.00001 && y >= -1e-5 && y <= 16.00001 && z >= -1e-5),
+      `Relief leaked beyond the top for ${settings.coverage}.`);
+    resultOf(await call('execute', { command: 'edit.undo', params: {} }));
+    assert.deepEqual(await bodies(), ['Body1']);
+  }
   console.log(`Verified ${name} through SolidCraft MCP discovery, validation, bake and undo.`);
 } finally {
   clearTimeout(deadline);
