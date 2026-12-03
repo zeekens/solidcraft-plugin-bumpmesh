@@ -12,8 +12,15 @@ $repo = Split-Path -Parent $PSScriptRoot
 $wasmTools = (Get-Command -Name $WasmToolsPath -CommandType Application -ErrorAction Stop).Source
 $node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $javy = (Get-Command -Name $JavyPath -CommandType Application -ErrorAction Stop).Source
-$javyVersion = & $javy --version
-if ($LASTEXITCODE -ne 0 -or $javyVersion -ne 'javy 9.1.0') { throw 'This build requires Javy 9.1.0.' }
+$rustc = (Get-Command -Name rustc -CommandType Application -ErrorAction Stop).Source
+# Windows x64 executable hashes extracted from the upstream archives after
+# checking the publishers' SHA-256 digests on their release assets.
+if ((Get-FileHash -LiteralPath $javy -Algorithm SHA256).Hash -ne '4B298B147BA2D8656AF174E266CA8F9DE1A4D963795A95F4CE82F685B34D3C73') {
+    throw 'Javy executable does not match the official 9.1.0 Windows x64 release.'
+}
+if ((Get-FileHash -LiteralPath $wasmTools -Algorithm SHA256).Hash -ne '3BE416990124225FB4B683C8ADD1D910EA5BCCB67DE0963DAB13A5599B685829') {
+    throw 'wasm-tools executable does not match the official 1.263.0 Windows x64 release.'
+}
 $target = Join-Path $repo 'target'
 $sourceManifest = Join-Path $repo 'plugin/solidcraft-bumpmesh/plugin.json'
 $manifest = Get-Content -LiteralPath $sourceManifest -Raw | ConvertFrom-Json
@@ -28,6 +35,7 @@ if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)*$') {
 $engineJs = Join-Path $target 'bumpmesh-engine.js'
 $engineWasm = Join-Path $target 'bumpmesh-engine.wasm'
 $streamWasm = Join-Path $target 'streams.wasm'
+$validatorWasm = Join-Path $target 'bumpmesh-validator.wasm'
 $engineLinked = Join-Path $target 'bumpmesh-engine-linked.wasm'
 $engineOptimized = Join-Path $target 'bumpmesh-engine-optimized.wasm'
 $engineTyped = Join-Path $target 'bumpmesh-engine-typed.wasm'
@@ -41,7 +49,22 @@ if ($LASTEXITCODE -ne 0) { throw 'BumpMesh bundling failed. Install the pinned b
 if ($LASTEXITCODE -ne 0) { throw 'Javy could not compile the bundled BumpMesh engine.' }
 & $wasmTools parse (Join-Path $repo 'engine/streams.wat') -o $streamWasm
 if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter did not compile.' }
-& $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-merge') $engineWasm javy $streamWasm wasi_snapshot_preview1 --all-features -o $engineLinked
+Push-Location -LiteralPath $repo
+try {
+    & $rustc --edition=2024 --target=wasm32-unknown-unknown --crate-type=cdylib -O -C panic=abort -C strip=symbols -C lto=fat -C codegen-units=1 `
+        '-C' 'link-arg=--import-memory=javy,memory' '-C' 'link-arg=--export=__stack_pointer' `
+        "--remap-path-prefix=$repo=/source" (Join-Path $repo 'engine/mesh-intersections.rs') -o $validatorWasm
+    if ($LASTEXITCODE -ne 0) { throw 'Could not compile the mesh intersection validator.' }
+} finally {
+    Pop-Location
+}
+# The validator borrows Javy's memory. Its only storage must come from the
+# bridge, since a fixed linker data segment would overwrite Javy's state.
+$validatorWat = & $wasmTools print --skeleton $validatorWasm
+if ($LASTEXITCODE -ne 0 -or ($validatorWat -cmatch '^\s*\(data\b')) {
+    throw 'The mesh validator contains fixed data in shared guest memory.'
+}
+& $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-merge') $engineWasm javy $streamWasm wasi_snapshot_preview1 $validatorWasm mesh-validator --all-features -o $engineLinked
 if ($LASTEXITCODE -ne 0) { throw 'Could not link BumpMesh to its in-memory streams.' }
 & $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-opt') $engineLinked --all-features -O3 -o $engineOptimized
 if ($LASTEXITCODE -ne 0) { throw 'Could not optimize the linked BumpMesh engine.' }
@@ -51,6 +74,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not attach the SolidCraft interface to t
 if ($LASTEXITCODE -ne 0) { throw 'Could not wrap the SolidCraft plugin component.' }
 & $wasmTools validate --features component-model $component
 if ($LASTEXITCODE -ne 0) { throw 'The component failed WebAssembly validation.' }
+$world = & $wasmTools component wit $component
+if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the final component interface.' }
+$imports = @($world | ForEach-Object {
+    if ($_ -cmatch '^\s*import\s+([^;{]+)[;{]') { $Matches[1].Trim() }
+})
+$allowedImports = @('craft:plugin/commands@0.2.0', 'craft:plugin/control@0.2.0', 'craft:plugin/types@0.2.0')
+if (($imports | Sort-Object) -join ',' -cne ($allowedImports -join ',')) {
+    throw 'The final component imports do not match the SolidCraft interface allowlist.'
+}
 
 $packageManifest = Join-Path $package 'plugin.json'
 $packageEntries = @('plugin.json', $manifest.runtime.module, 'texture-credits.json')

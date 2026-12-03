@@ -1,15 +1,34 @@
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const revision = 'a2f8db6af96ecbec21e5861ccba673519f91b59e';
 const checkout = process.argv[2];
-if (!checkout || execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() !== revision) {
-  throw new Error(`Pass a BumpMesh checkout at ${revision}`);
+if (!checkout) throw new Error(`Pass a BumpMesh checkout containing ${revision}`);
+
+async function loadReference() {
+  const snapshot = mkdtempSync(join(tmpdir(), 'bumpmesh-reference-'));
+  const written = [];
+  const write = (name, contents) => {
+    const path = join(snapshot, name);
+    writeFileSync(path, contents);
+    written.push(path);
+  };
+  try {
+    write('package.json', '{"type":"module"}');
+    for (const name of ['meshIndex.js', 'outlineWrap.js', 'mapping.js']) {
+      write(name, execFileSync('git', ['-C', checkout, 'show', `${revision}:js/${name}`]));
+    }
+    const load = name => import(pathToFileURL(join(snapshot, name)));
+    return { ...await load('outlineWrap.js'), ...await load('mapping.js') };
+  } finally {
+    for (const path of written) unlinkSync(path);
+    rmdirSync(snapshot);
+  }
 }
-const load = name => import(pathToFileURL(resolve(checkout, 'js', name)));
-const { buildOutlineWrap } = await load('outlineWrap.js');
-const { computeUV, MODE_OUTLINE_WRAP } = await load('mapping.js');
+const { buildOutlineWrap, computeUV, MODE_OUTLINE_WRAP } = await loadReference();
 
 // Drafted rounded rectangle around the local Z axis. A single fixture exercises
 // straight sections, the seam, corner arcs, and interpolation of changing lengths.

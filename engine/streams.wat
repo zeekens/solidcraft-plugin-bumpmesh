@@ -4,6 +4,9 @@
   (import "javy" "memory" (memory 1))
   (import "javy" "cabi_realloc" (func $alloc (param i32 i32 i32 i32) (result i32)))
   (import "javy" "_start" (func $start))
+  (import "mesh-validator" "__stack_pointer" (global $mesh-stack (mut i32)))
+  (import "mesh-validator" "mesh_workspace_size" (func $mesh-workspace-size (result i32)))
+  (import "mesh-validator" "check_mesh" (func $check-mesh (param i32 i32 i32) (result i32)))
   (import "craft:plugin/commands@0.2.0" "run" (func $run (param i32 i32 i32 i32 i32)))
   (import "craft:plugin/control@0.2.0" "cancelled" (func $cancelled (result i32)))
   (global $input (mut i32) (i32.const 0))
@@ -20,6 +23,8 @@
   (global $host-status (mut i32) (i32.const 0))
   (global $reply-buffer (mut i32) (i32.const 0))
   (global $read-reply (mut i32) (i32.const 0))
+  (global $host-arena (mut i32) (i32.const 0))
+  (global $host-used (mut i32) (i32.const 0))
 
   ;; Canonical ABI for result<string, plugin-error> in the shared Javy memory.
   (func (export "craft:plugin/entry@0.2.0#execute") (param i32 i32) (param $params i32) (param $size i32) (result i32)
@@ -32,6 +37,7 @@
     (global.set $error (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (i32.const 4096)))
     (global.set $host-return (call $alloc (i32.const 0) (i32.const 0) (i32.const 4) (i32.const 24)))
     (global.set $reply-buffer (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (i32.const 1048577)))
+    (global.set $host-arena (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (i32.const 1052672)))
     (global.set $read-reply (i32.const 0))
     (global.set $cursor (i32.const 0))
     (global.set $output-length (i32.const 0))
@@ -56,12 +62,49 @@
     (local.get $answer))
 
   ;; Native command packet: u32 name length, UTF-8 name, UTF-8 JSON.
+  ;; Only the import lowerer uses this workspace. The synchronously returned
+  ;; strings are consumed by $publish-reply before the next call resets it.
+  ;; Javy's allocator still owns entry inputs and the invocation's fixed buffers.
+  (func (export "cabi_import_realloc") (param $old i32) (param $old-size i32) (param $align i32) (param $size i32) (result i32)
+    (local $start i32) (local $address i32)
+    ;; The selected interfaces return UTF-8 strings and scalars only.
+    (if (i32.ne (local.get $align) (i32.const 1)) (then unreachable))
+    (if (i32.eqz (local.get $size)) (then (return (i32.const 1))))
+    (local.set $start (global.get $host-used))
+    (if (i32.gt_u (local.get $size) (i32.sub (i32.const 1052672) (local.get $start))) (then unreachable))
+    (local.set $address (i32.add (global.get $host-arena) (local.get $start)))
+    (if (local.get $old-size) (then
+      (if (i32.or (i32.or (i32.lt_u (local.get $old) (global.get $host-arena))
+                          (i32.gt_u (local.get $old) (local.get $address)))
+                  (i32.gt_u (local.get $old-size) (i32.sub (local.get $address) (local.get $old)))) (then unreachable))
+      (memory.copy (local.get $address) (local.get $old)
+        (select (local.get $old-size) (local.get $size) (i32.lt_u (local.get $old-size) (local.get $size))))))
+    (global.set $host-used (i32.add (local.get $start) (local.get $size)))
+    (local.get $address))
+
   (func $publish-reply
     (if (i32.gt_u (global.get $reply-length) (i32.const 1048576)) (then unreachable))
     (i32.store8 (global.get $reply-buffer) (global.get $host-status))
     (memory.copy (i32.add (global.get $reply-buffer) (i32.const 1)) (global.get $reply) (global.get $reply-length))
     (global.set $reply-length (i32.add (global.get $reply-length) (i32.const 1)))
     (global.set $read-reply (i32.const 1)))
+
+  (func $validate-mesh (param $packet i32) (param $size i32) (result i32)
+    (local $input i32) (local $workspace i32) (local $status i32)
+    ;; 16-byte header, 8,192 f64 triples, 16,384 u32 triples at most.
+    (if (i32.or (i32.lt_u (local.get $size) (i32.const 16))
+                (i32.gt_u (local.get $size) (i32.const 393232))) (then (return (i32.const 28))))
+    (local.set $input (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (local.get $size)))
+    (local.set $workspace (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (call $mesh-workspace-size)))
+    (global.set $mesh-stack (i32.add (i32.const 262144)
+      (call $alloc (i32.const 0) (i32.const 0) (i32.const 16) (i32.const 262144))))
+    (memory.copy (local.get $input) (local.get $packet) (local.get $size))
+    (local.set $status (call $check-mesh (local.get $input) (local.get $size) (local.get $workspace)))
+    (i32.store8 (global.get $reply-buffer) (local.get $status))
+    (global.set $reply-length (i32.const 1))
+    (global.set $reply-cursor (i32.const 0))
+    (global.set $read-reply (i32.const 1))
+    (i32.const 0))
 
   (func $host-call (param $packet i32) (param $size i32) (result i32)
     (local $name-size i32) (local $record i32) (local $tag i32)
@@ -72,6 +115,7 @@
         (then (return (i32.const 28))))
     (local.set $record (global.get $host-return))
     (memory.fill (local.get $record) (i32.const 0) (i32.const 24))
+    (global.set $host-used (i32.const 0))
     (call $run (i32.add (local.get $packet) (i32.const 4)) (local.get $name-size)
       (i32.add (local.get $packet) (i32.add (local.get $name-size) (i32.const 4)))
       (i32.sub (local.get $size) (i32.add (local.get $name-size) (i32.const 4))) (local.get $record))
@@ -146,6 +190,10 @@
       (local.set $length (i32.load offset=4 (local.get $iov)))
       (if (i32.ge_u (local.get $length) (i32.const 9)) (then
         (local.set $entry (i32.load (local.get $iov)))
+        (if (i32.eq (i32.load align=1 (local.get $entry)) (i32.const 0x414d4200)) (then
+          (local.set $status (call $validate-mesh (local.get $entry) (local.get $length)))
+          (if (i32.eqz (local.get $status)) (then (i32.store (local.get $total) (local.get $length))))
+          (return (local.get $status))))
         (if (i32.eq (i32.load align=1 (local.get $entry)) (i32.const 0x514d4200)) (then
           (local.set $status (call $host-call (i32.add (local.get $entry) (i32.const 4)) (i32.sub (local.get $length) (i32.const 4))))
           (if (i32.eqz (local.get $status)) (then (i32.store (local.get $total) (local.get $length))))

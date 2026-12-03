@@ -24,8 +24,7 @@ function boundsOf(positions) {
   }
   const xyz = ([x, y, z]) => ({ x, y, z });
   return {
-    min: xyz(min), max: xyz(max),
-    center: xyz(min.map((v, i) => (v + max[i]) / 2)),
+    min: xyz(min),
     size: xyz(min.map((v, i) => max[i] - v)),
   };
 }
@@ -67,13 +66,20 @@ async function texture(request) {
   // BumpMesh samples only the red channel. Decode the chosen map once per run.
   const data = new Uint8Array(4 * pixels.length);
   for (let i = 0; i < pixels.length; i++) data[4 * i] = pixels.charCodeAt(i);
-  const bounds = boundsOf(mesh.positions);
+  // Keep the projection frame relative to the body, while CAD picks continue
+  // using the original world coordinates. Restore placement after Float32 work.
+  const { min, size } = boundsOf(mesh.positions);
+  const origin = [min.x, min.y, min.z];
+  const bounds = {
+    min: { x: 0, y: 0, z: 0 }, max: size, size,
+    center: { x: size.x / 2, y: size.y / 2, z: size.z / 2 },
+  };
   const positions = new Float32Array(mesh.triangles.length * 9);
   let at = 0;
   for (const face of mesh.triangles) {
     for (const index of face) {
-      positions.set(mesh.positions[index], at);
-      at += 3;
+      const point = mesh.positions[index];
+      for (let axis = 0; axis < 3; axis++) positions[at++] = point[axis] - origin[axis];
     }
   }
   const settings = {
@@ -93,7 +99,12 @@ async function texture(request) {
   };
   if (settings.mappingMode === MODE_OUTLINE_WRAP) {
     if (bounds.size.z / OUTLINE_CUT_STEP_MM > 512) throw new Error('This prototype supports up to 256 mm of height for outline wrap.');
-    settings.outlineWrap = buildOutlineWrap(positions);
+    try {
+      settings.outlineWrap = buildOutlineWrap(positions);
+    } catch (error) {
+      if (!/^(?:At z = .*the outline wrap cannot |No cut of the part across Z )/.test(error.message)) throw error;
+      throw new Error(`${error.message} Choose Cylindrical projection to texture this body.`);
+    }
   }
   const result = await runExportPipeline({
     bounds, positions, faceWeights, mode: 'export', imageData: { data }, imgWidth: width, imgHeight: height,
@@ -103,7 +114,7 @@ async function texture(request) {
     },
   });
   if (result.safetyCapHit || result.lockedOverBudget) throw new Error('BumpMesh reached its mesh budget. Use a coarser mesh resolution.');
-  return packMesh(result.positions);
+  return { ...packMesh(result.positions), origin };
 }
 
 function readText(fd) {
@@ -141,6 +152,44 @@ function host(command, params) {
   const reply = message.slice(1);
   if (message.charCodeAt(0)) throw new Error(reply || `SolidCraft could not complete ${command}.`);
   return JSON.parse(reply);
+}
+
+function assertNoIntersections(positions, triangles) {
+  // The linked Rust validator uses the same sandbox fuel, without routing
+  // vertices through a host command or doing geometry arithmetic in QuickJS.
+  const indexStart = 16 + positions.length * 8;
+  const packet = new Uint8Array(indexStart + triangles.length * 4);
+  new Uint32Array(packet.buffer, 0, 4).set([0x414d4200, positions.length / 3, triangles.length / 3, 0]);
+  new Float64Array(packet.buffer, 16, positions.length).set(positions);
+  new Uint32Array(packet.buffer, indexStart).set(triangles);
+  const verdict = new Uint8Array(1);
+  if (Javy.IO.writeSync(2, packet) !== packet.length || Javy.IO.readSync(0, verdict) !== 1) {
+    throw new Error('Could not complete the mesh intersection check.');
+  }
+  if (verdict[0] === 1) throw new Error('The result contains intersecting surfaces. Reduce the relief height or change the texture coverage.');
+  if (verdict[0] === 2) throw new Error('Could not complete the intersection check within its budget. Use a coarser mesh resolution.');
+  if (verdict[0] !== 0) throw new Error('The mesh contains a degenerate triangle.');
+}
+
+function faceQuery(bodies) {
+  // Each ray can return one hit per visible world body. Leave room for the
+  // echoed ray, JSON escaping, and placement metadata before sending a batch.
+  const bytesPerRay = bodies.reduce((bytes, body) =>
+    body.visible ? bytes + 768 + 12 * body.name.length : bytes, 0);
+  const batchSize = Math.min(256, Math.floor(512 * 1024 / bytesPerRay));
+  let calls = 0;
+  return rays => {
+    if (batchSize < 1 || calls + Math.ceil(rays.length / batchSize) > 248) {
+      throw new Error('Too many visible bodies for CAD face matching. Hide other bodies and try again.');
+    }
+    const hits = [];
+    for (let start = 0; start < rays.length; start += batchSize) {
+      const batch = host('view.pick', { rays: rays.slice(start, start + batchSize), all: true });
+      calls++;
+      hits.push(...batch.hits);
+    }
+    return { hits };
+  };
 }
 
 const projections = new Map([
@@ -228,14 +277,18 @@ async function apply(parameters) {
     spacingU: spacing, spacingV: independent_spacing ? spacing_v : spacing,
     offsetU: offset_u, offsetV: offset_v, rotation: rotation % 360,
   };
-  const mask = { coverage, picks: include_faces, excluded: new Set(exclude_faces.map(face => face.index)), angle: fill_angle };
-  const faceWeights = coverage !== 'whole-body' || (depth > 0 && mask.excluded.size)
-    ? buildFaceMask(source, mask, rays => host('view.pick', { rays, all: true })) : null;
+  const mask = { coverage, picks: include_faces, excludedPicks: exclude_faces, angle: fill_angle };
+  const faceWeights = coverage !== 'whole-body' || (depth > 0 && exclude_faces.length)
+    ? buildFaceMask(source, mask, faceQuery(before.bodies)) : null;
   const mesh = depth === 0
     ? { positions: source.positions.flat(), triangles: sourceTriangles }
     : await texture({ mesh: source, options, faceWeights });
   const vertexCount = mesh.positions.length / 3;
   if (depth !== 0) assertClosed(vertexCount, mesh.triangles);
+  if (!preview) assertNoIntersections(mesh.positions, mesh.triangles);
+  if (mesh.origin) {
+    for (let index = 0; index < mesh.positions.length; index++) mesh.positions[index] += mesh.origin[index % 3];
+  }
   const base = `Textured ${pick.name}`;
   const names = new Set(before.bodies.map(item => item.name));
   let name = base;

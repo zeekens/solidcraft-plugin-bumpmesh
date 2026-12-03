@@ -24,7 +24,7 @@ assert(installed.installed, 'The test plugin was not installed for the MCP check
 const child = spawn(cli, [...pluginArgs, 'mcp', '--headless',
   '--in', design, '--structured'], { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
 const output = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-const deadline = setTimeout(() => child.kill(), 45_000);
+const deadline = setTimeout(() => child.kill(), 90_000);
 let sequence = 0;
 
 function send(message) {
@@ -59,6 +59,41 @@ async function bodies() {
     bodies: 'names', timeline: false, sketches: false, measure: false,
   } });
   return resultOf(reply).bodies;
+}
+
+const execute = async (command, params = {}) => resultOf(await call('execute', { command, params }));
+
+function narrowSlot() {
+  const x = [0, 5, 5.25, 10.25], y = [0, 4, 10], z = [0, 5];
+  const occupied = (i, j, k) => i >= 0 && i < 3 && j >= 0 && j < 2 && k === 0 && (i !== 1 || j !== 1);
+  const sides = [
+    [[-1, 0, 0], [0, 4, 7, 3]], [[1, 0, 0], [1, 2, 6, 5]],
+    [[0, -1, 0], [0, 1, 5, 4]], [[0, 1, 0], [3, 7, 6, 2]],
+    [[0, 0, -1], [0, 3, 2, 1]], [[0, 0, 1], [4, 5, 6, 7]],
+  ];
+  const ids = new Map(), positions = [], triangles = [];
+  const vertexId = point => {
+    const key = point.join(',');
+    if (!ids.has(key)) {
+      ids.set(key, positions.length / 3);
+      positions.push(...point);
+    }
+    return ids.get(key);
+  };
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
+    if (!occupied(i, j, 0)) continue;
+    const corners = [[0,0,0], [1,0,0], [1,1,0], [0,1,0], [0,0,1], [1,0,1], [1,1,1], [0,1,1]];
+    for (const [[dx, dy, dz], face] of sides) {
+      if (occupied(i + dx, j + dy, dz)) continue;
+      const [a, b, c, d] = face.map(index => {
+        const [u, v, w] = corners[index];
+        return vertexId([x[i + u], y[j + v], z[w]]);
+      });
+      triangles.push(a, b, c, a, c, d);
+    }
+  }
+  assert.equal(triangles.length / 3, 44);
+  return { name: 'Narrow slot', positions, triangles };
 }
 
 try {
@@ -116,6 +151,15 @@ try {
   const mismatchedSeed = await call(name, { ...fill, exclude_faces: [], include_faces: [{ ...topPick, point: wall.point }] });
   assert(mismatchedSeed.isError && /fill point does not match the selected face/i.test(JSON.stringify(mismatchedSeed.content)),
     'Connected fill accepted a point from a different face.');
+  const inconsistent = { ...topPick, point: wall.point };
+  for (const invalidMask of [
+    { ...selected, include_faces: [inconsistent] },
+    { ...options, exclude_faces: [inconsistent] },
+  ]) {
+    const reply = await call(name, invalidMask);
+    assert(reply.isError && /pick point does not match the selected CAD face/i.test(JSON.stringify(reply.content)),
+      'An exact CAD mask accepted a point from a different face.');
+  }
   assert.deepEqual(await bodies(), ['Body1']);
   for (const settings of [{ ...selected, include_faces: [topPick] }, fill]) {
     const baked = resultOf(await call(name, settings)).result;
@@ -126,6 +170,42 @@ try {
     resultOf(await call('execute', { command: 'edit.undo', params: {} }));
     assert.deepEqual(await bodies(), ['Body1']);
   }
+  const indexOnly = { ...selected, exclude_faces: [], include_faces: [{ type: 'face', body: 'Body1', index: top.index }] };
+  const compareMesh = async settings => {
+    const { result } = resultOf(await call(name, settings));
+    const mesh = await execute('model.mesh', { body: result.name });
+    await execute('edit.undo');
+    return mesh;
+  };
+  const alone = await compareMesh(indexOnly);
+
+  // Use directly overlapping independent bodies so every ray can report
+  // several hits and the result cannot be inferred from its frontmost hit.
+  for (let i = 0; i < 24; i++) {
+    const pad = 1 + i * 0.25;
+    await execute('solid.box', { length: 22 + 2 * pad, width: 16 + 2 * pad, height: 10 + 2 * pad,
+      corner: [-pad, -pad, -pad], body_name: `Enclosure ${i + 1}` });
+  }
+  assert.equal((await bodies()).length, 25);
+  const crowded = await compareMesh(indexOnly);
+  assert.deepEqual(crowded, alone, 'Unrelated bodies changed the CAD mask or its mesh.');
+
+  const slot = narrowSlot();
+  await execute('timeline.add', { feature: { type: 'mesh_import', component: 0, name: slot.name,
+    body_names: [slot.name], file: 'Synthetic narrow-slot regression', meshes: [slot] } });
+  const beforeSlot = await bodies();
+  const slotOptions = { body: [{ type: 'body', name: slot.name }], texture: 'twill', projection: 'planar-yz',
+    spacing: 6, depth: 0.25, resolution: 0.75, keep_caps: true };
+  const crossing = await call(name, slotOptions);
+  assert(crossing.isError && /intersecting surfaces/i.test(JSON.stringify(crossing.content)),
+    'BumpMesh let intersecting slot walls bake.');
+  assert.deepEqual(await bodies(), beforeSlot);
+  const unsupportedOutline = await call(name, { ...slotOptions, projection: 'outline-wrap', depth: 0.03 });
+  assert(unsupportedOutline.isError && /Choose Cylindrical projection/.test(JSON.stringify(unsupportedOutline.content)),
+    'An unsupported concave outline did not give an actionable error.');
+  assert.deepEqual(await bodies(), beforeSlot);
+  assert((await compareMesh({ ...slotOptions, projection: 'cylindrical', depth: 0.03 })).triangles.length > 44);
+  console.log('Verified exact masks in a crowded scene, transactional slot intersection rejection, and concave wrap guidance.');
   console.log(`Verified ${name} through SolidCraft MCP discovery, validation, bake and undo.`);
 } finally {
   clearTimeout(deadline);

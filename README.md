@@ -4,9 +4,11 @@
 
 ## Use in SolidCraft
 
-Install `target/solidcraft-bumpmesh-0.6.0-surfaces.2.zip` from **Preferences → Plugins**. Select a closed top-level body and choose **Model → Plugins → BumpMesh Texture**. The texture picker shows pictures for all 101 presets from the pinned BumpMesh gallery, including Brick, Carbon Fiber, Twill and Roof Tiles. Set projection, relief height and mesh resolution. Preview uses a coarser mesh. **Run** bakes the selected settings.
+Install `target/solidcraft-bumpmesh-0.6.0-surfaces.3.zip` from **Preferences → Plugins**. Select a closed top-level body and choose **Model → Plugins → BumpMesh Texture**. The texture picker shows pictures for all 101 presets from the pinned BumpMesh gallery, including Brick, Carbon Fiber, Twill and Roof Tiles. Set projection, relief height and mesh resolution. Preview uses a coarser mesh. **Run** bakes the selected settings and checks the mesh for crossing surfaces and coplanar overlaps before adding a feature.
 
 Tile width sets both dimensions by default. Enable **Independent tile height** to set U and V separately. Offsets are measured in tile repeats before rotation, so `0.25` shifts by a quarter of a tile. Outline wrap fits a whole number of tiles around the body. Offsets shift the pattern at the join and rotations in multiples of 90° keep the join continuous.
+
+If Outline wrap cannot follow a concave outline, the dialog reports the reason and suggests **Cylindrical**. With narrow slots, lower relief or change the coverage if displaced surfaces cross. A check that runs out of its work budget also leaves the bake unapplied.
 
 **Texture coverage** controls where relief is applied. Every coverage mode uses the projection set in the dialog.
 
@@ -14,7 +16,7 @@ Tile width sets both dimensions by default. Enable **Independent tile height** t
 - **Selected surfaces** covers the CAD faces you click in **Surfaces to texture**, including individual fillets, tops and bottoms.
 - **Connected fill** starts from a point you click in **Surfaces to texture**. It follows shared triangle edges up to **Maximum fill angle**. The default 20° can follow a smoothly tessellated fillet while stopping at a sharp edge. Use it for imported STL and 3MF meshes, where SolidCraft supplies one viewport face pick per mesh body. Import 3MF bodies at the root before opening the plugin.
 
-**Exclude faces** keeps picked CAD faces smooth and stops a connected fill from crossing those faces. Preview shows the resulting coverage before baking. If the plugin cannot match the mesh to CAD face picks reliably, it reports the problem before creating a mesh.
+**Exclude faces** keeps picked CAD faces smooth and stops a connected fill from crossing those faces. Preview shows the resulting coverage before baking. Exact face masks and connected fill check a supplied point against its face index. If a crowded assembly exceeds the face-matching limits, hide unrelated bodies and run again.
 
 ## Use from a SolidCraft agent
 
@@ -43,7 +45,9 @@ Set `coverage` to `selected-surfaces` or `connected-fill` and provide `include_f
 
 ## Build and test on Windows
 
-Install Node.js, Javy 9.1.0, `wasm-tools` 1.263.0 and SolidCraft 0.53.0 with its CLI. From the repository root, run:
+Install Node.js, Rust through `rustup`, and SolidCraft 0.53.0 or later with its CLI. Download the official Windows x64 binaries for Javy 9.1.0 and `wasm-tools` 1.263.0. The build verifies those executable hashes before launching the tools and checks the finished component’s import allowlist. Use a clean, unprivileged workspace for release builds. [Javy 9.1.0](https://github.com/bytecodealliance/javy/releases/tag/v9.1.0) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
+
+Run the following from the repository root.
 
 ```powershell
 npm ci --prefix engine --ignore-scripts
@@ -51,7 +55,7 @@ npm ci --prefix engine --ignore-scripts
 & .\scripts\test-windows.ps1
 ```
 
-Use `-NodePath`, `-JavyPath`, `-WasmToolsPath`, and `-SolidCraftCliPath` for tools outside `PATH`. The installed plugin needs only SolidCraft. The build bundles the checked-in JavaScript and preset images into a single core WebAssembly module, links its private streams to the SolidCraft command interface, and packages the component under `target`.
+Use `-NodePath`, `-JavyPath`, `-WasmToolsPath`, and `-SolidCraftCliPath` for tools outside `PATH`. The installed plugin needs only SolidCraft. The build links the bundled BumpMesh JavaScript, the Rust mesh validator, and the SolidCraft command adapter into one WebAssembly component under `target`.
 
 The Windows harness checks all eight projections, placement with the upstream Brick texture, face exclusion and native MCP discovery, baking and undo. The MCP regression also verifies that both selection modes can texture a top face while keeping the walls and bottom smooth, and rejects missing picks and out-of-date fill points. On the rounded box the harness verifies that the source stays intact, relief reaches all four side walls and corners, the mesh is closed, Undo/Redo works, and the saved design still opens and exports STL and 3MF without the plugin. It also bakes the unmasked Roof Tiles box at 0.9 mm within the stock 35 billion-unit fuel allowance. SolidCraft 0.53 limits mesh transfers to 1 MiB per command call, and the plugin requests bounded fuel, memory, and runtime. Hide the source body in SolidCraft’s browser to inspect the texture by itself.
 

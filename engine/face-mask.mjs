@@ -104,7 +104,8 @@ function seedTriangle(pick, { body, positions, triangles }, frames, ownership, p
     const [a, b, c] = triangles[index].map(vertex => positions[vertex]);
     if (point.some((value, axis) => value < Math.min(a[axis], b[axis], c[axis]) - hitTolerance ||
         value > Math.max(a[axis], b[axis], c[axis]) + hitTolerance)) continue;
-    const distance = distanceSquared(point, [a, b, c], frames[index].normal);
+    const normal = frames?.[index].normal ?? triangleFrame(positions, triangles[index]).normal;
+    const distance = distanceSquared(point, [a, b, c], normal);
     if (distance <= limit) candidates.push({ index, distance });
   }
   if (!candidates.length) throw new Error('The fill point no longer lies on the selected body. Pick the surface again.');
@@ -160,10 +161,20 @@ function floodConnected(mesh, picks, angle, blocked, ownership, pickRays) {
   return included;
 }
 
-export function buildFaceMask(mesh, { coverage, picks, excluded, angle }, pickRays) {
-  const pickedFaces = new Set(coverage === 'selected-surfaces' ? picks.map(pick => pick.index) : []);
+export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle }, pickRays) {
+  const exactPicks = coverage === 'selected-surfaces' ? picks : [];
+  const pickedFaces = new Set(exactPicks.map(pick => pick.index));
+  const excluded = new Set(excludedPicks.map(pick => pick.index));
   const requestedFaces = new Set([...pickedFaces, ...excluded]);
   const ownership = requestedFaces.size ? assignCadFaces(mesh, requestedFaces, pickRays) : null;
+  for (const pick of [...exactPicks, ...excludedPicks]) {
+    if (!Object.hasOwn(pick, 'point')) continue;
+    try {
+      seedTriangle(pick, mesh, null, ownership, pickRays);
+    } catch (error) {
+      throw new Error('The pick point does not match the selected CAD face. Pick the face again.', { cause: error });
+    }
+  }
   const blocked = new Uint8Array(mesh.triangles.length);
   if (excluded.size) {
     for (let index = 0; index < blocked.length; index++) blocked[index] = excluded.has(ownership[index]);

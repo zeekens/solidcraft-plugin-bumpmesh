@@ -108,3 +108,9 @@ Validate the point against the named face whenever a point is provided. Preserve
 - Compared all 11 vendored JavaScript modules directly with the pinned BumpMesh tree. They matched after line-ending normalization. The catalog declared the same pin and contained 101 distinct texture IDs.
 - Inspected the packaged Wasm imports and manifest. They allow SolidCraft types, commands, and cancellation, with no filesystem or network grants. A scoped history scan covered 14 reachable commits and 310 unique blobs. It returned no hits for the credential and private-path patterns checked. The 204 PNG blobs contained no text or EXIF chunks.
 - The targeted cases above use synthetic parts and isolated Windows CLI sessions. The repository has no checked-in Actions workflow to run those checks automatically.
+
+## Remediation in 0.6.0-surfaces.3
+
+- The bake checks triangle intersections and coplanar overlaps before committing. An exhausted check leaves the design unchanged. The Windows desktop rejected the 0.25 mm slot relief and exported a closed 3MF after reducing relief to 0.03 mm. The existing 0.9 mm rounded-box regression still passes at the original 35-billion fuel limit.
+- The Windows harness reproduces the crowded scene, keeps cap settings consistent when coverage is omitted, compares translated relief and topology, and verifies rejection of inconsistent face references. Unsupported concave outlines now name Cylindrical as an alternative.
+- The command adapter reuses a bounded reply workspace. The build authenticates its Javy and wasm-tools executables, checks the final import allowlist, validates catalog IDs and asset paths before bundle I/O, and regenerates the reference from immutable pinned Git objects.

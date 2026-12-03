@@ -250,6 +250,37 @@ try {
     $flat = Invoke-DesignScript -Name 'zero-depth-geometry' -Steps @($apply, $texturedMesh) -Arguments @('--in', $sourceDesign)
     Assert-UnchangedMesh -Before $baseline[2] -After $flat[1] -Message 'Zero depth changed the geometry.'
 
+    # Existing calls can omit coverage and still explicitly texture the caps.
+    $capOptions = $options.Clone()
+    $capOptions.texture = 'brick'
+    $capOptions.projection = 'planar-xy'
+    $capOptions.depth = 0.02
+    $capOptions.resolution = 1.3
+    $capOptions.keep_caps = $false
+    $box = @{ command = 'solid.box'; params = @{ length = 22; width = 16; height = 10; corner = @(0, 0, 0) } }
+    $apply.params.params = $capOptions
+    $implicitCap = (Invoke-DesignScript -Name 'caps-implicit-coverage' -Steps @($box, $apply, $texturedMesh))[2]
+    $capOptions.coverage = 'whole-body'
+    $explicitCap = (Invoke-DesignScript -Name 'caps-explicit-coverage' -Steps @($box, $apply, $texturedMesh))[2]
+    Assert-UnchangedMesh -Before $implicitCap -After $explicitCap -Message 'Omitting default coverage changed the cap setting.'
+    if (-not ($implicitCap.positions | Where-Object { $_[2] -gt 10.01 })) { throw 'Cap relief disappeared.' }
+
+    $elevation = 1000000.0
+    $box.params.corner = @(0, 0, $elevation)
+    $translated = (Invoke-DesignScript -Name 'translated-small-relief' -Steps @($box, $apply, $texturedMesh))[2]
+    if ($translated.positions.Count -ne $explicitCap.positions.Count -or
+        (ConvertTo-Json -InputObject $translated.triangles -Compress) -ne (ConvertTo-Json -InputObject $explicitCap.triangles -Compress)) {
+        throw 'Translation changed the topology of the baked mesh.'
+    }
+    for ($i = 0; $i -lt $translated.positions.Count; $i++) {
+        $actual = $translated.positions[$i]
+        $expected = $explicitCap.positions[$i]
+        if ([Math]::Abs($actual[0] - $expected[0]) -gt 1e-8 -or [Math]::Abs($actual[1] - $expected[1]) -gt 1e-8 -or
+            [Math]::Abs(($actual[2] - $elevation) - $expected[2]) -gt 1e-8) {
+            throw 'Small cap relief or its phase changed after translation.'
+        }
+    }
+
     $coarse = $options.Clone()
     $coarse.texture = 'twill'
     $coarse.resolution = 3.2
@@ -328,6 +359,7 @@ try {
     Write-Host ('Verified the BumpMesh engine on four sides and four corners. {0} closed triangles, {1:F4} mm peak radial relief.' -f $mesh.triangles.Count, $peak)
     Write-Host 'Verified the Twill preset through all seven other projection modes.'
     Write-Host 'Verified BumpMesh Brick placement and exclusion of one wall, with relief on the opposite wall.'
+    Write-Host 'Verified legacy cap settings and translated small relief through plugin.run.'
     Write-Host 'Verified source geometry, Undo/Redo, reopen, selected-body STL and 3MF, and zero depth.'
     Write-Host "Test artifacts are under $runDirectory"
 } finally {
