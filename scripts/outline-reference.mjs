@@ -19,7 +19,7 @@ async function loadReference() {
   try {
     write('package.json', '{"type":"module"}');
     for (const name of ['meshIndex.js', 'outlineWrap.js', 'mapping.js']) {
-      write(name, execFileSync('git', ['-C', checkout, 'show', `${revision}:js/${name}`]));
+      write(name, execFileSync('git', ['--no-replace-objects', '-C', checkout, 'show', `${revision}:js/${name}`]));
     }
     const load = name => import(pathToFileURL(join(snapshot, name)));
     return { ...await load('outlineWrap.js'), ...await load('mapping.js') };

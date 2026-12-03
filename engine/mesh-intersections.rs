@@ -304,7 +304,11 @@ fn validate(
     nodes: &mut [MaybeUninit<Node>],
     budget: usize,
 ) -> Check {
-    if indices.is_empty() || points.iter().flatten().any(|value| !value.is_finite()) {
+    if indices.is_empty()
+        || storage.len() < indices.len()
+        || nodes.len() / 2 < indices.len()
+        || points.iter().flatten().any(|value| !value.is_finite())
+    {
         return Check::Degenerate;
     }
     for (corners, slot) in indices.iter().zip(storage.iter_mut()) {
@@ -428,5 +432,21 @@ mod tests {
             Check::Intersection
         );
         assert_eq!(check(&points, &[[0, 1, 2], [0, 4, 5]], 2), Check::Clear);
+    }
+
+    #[test]
+    fn refuses_undersized_workspace() {
+        let points = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]];
+        let indices = [[0, 1, 2]];
+        let mut faces = [MaybeUninit::uninit(); 1];
+        let mut nodes = [MaybeUninit::uninit(); 2];
+        assert_eq!(
+            validate(&points, &indices, &mut [], &mut nodes, 2),
+            Check::Degenerate
+        );
+        assert_eq!(
+            validate(&points, &indices, &mut faces, &mut [], 2),
+            Check::Degenerate
+        );
     }
 }

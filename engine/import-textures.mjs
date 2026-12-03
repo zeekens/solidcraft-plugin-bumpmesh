@@ -7,7 +7,7 @@ const upstream = process.argv[2];
 if (!upstream) throw new Error('Pass the local BumpMesh source checkout.');
 const revision = 'a2f8db6af96ecbec21e5861ccba673519f91b59e';
 const output = new URL('../vendor/bumpmesh/catalog/', import.meta.url);
-const readSource = path => execFileSync('git', ['-C', upstream, 'show', `${revision}:${path}`], { maxBuffer: 32 << 20 });
+const readSource = path => execFileSync('git', ['--no-replace-objects', '-C', upstream, 'show', `${revision}:${path}`], { maxBuffer: 32 << 20 });
 const entries = readSource('js/presetTextures.js').toString('utf8').match(/const IMAGE_PRESETS = \[([\s\S]*?)\n\];/)?.[1];
 if (!entries) throw new Error('Could not read the pinned BumpMesh texture catalog.');
 

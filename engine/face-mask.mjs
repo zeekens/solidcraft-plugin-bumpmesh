@@ -93,6 +93,28 @@ function distanceSquared(point, corners, normal) {
   return inside ? dot(sub(point, corners[0]), normal) ** 2 : closestEdge;
 }
 
+function exactPointMatches({ point, index }, normal, body, pickRays) {
+  // The actual picked face can be closer than this face's tessellation,
+  // particularly across a thin wall. Compare native hits at the pick point.
+  const rays = [];
+  for (const offset of [1e-4, rayOffset]) {
+    for (const sign of [-1, 1]) {
+      rays.push({ origin: point.map((value, axis) => value + sign * offset * normal[axis]), dir: normal.map(n => -sign * n) });
+    }
+  }
+  let nearest = Infinity, expected = Infinity;
+  for (const ray of pickRays(rays).hits) {
+    for (const hit of ray) {
+      if (hit.body !== body || !Number.isSafeInteger(hit.face)) continue;
+      const distance = Math.hypot(hit.point[0] - point[0], hit.point[1] - point[1], hit.point[2] - point[2]);
+      nearest = Math.min(nearest, distance);
+      if (hit.face === index) expected = Math.min(expected, distance);
+    }
+  }
+  // Equal-distance faces are possible along a shared CAD edge.
+  return expected <= hitTolerance && expected <= nearest + 1e-7;
+}
+
 function seedTriangle(pick, { body, positions, triangles }, frames, ownership, pickRays) {
   const { point } = pick;
   if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
@@ -117,7 +139,12 @@ function seedTriangle(pick, { body, positions, triangles }, frames, ownership, p
     const batch = candidates.slice(start, start + triangleBatch);
     const faces = ownership ? batch.map(({ index }) => ownership[index]) : faceHits(batch.map(({ index }) => frames[index]), body, pickRays);
     const found = faces.indexOf(pick.index);
-    if (found >= 0) return batch[found].index;
+    if (found >= 0) {
+      const index = batch[found].index;
+      const normal = frames?.[index].normal ?? triangleFrame(positions, triangles[index]).normal;
+      if (exactPointMatches(pick, normal, body, pickRays)) return index;
+      break;
+    }
   }
   throw new Error('The fill point does not match the selected face. Pick the surface again.');
 }

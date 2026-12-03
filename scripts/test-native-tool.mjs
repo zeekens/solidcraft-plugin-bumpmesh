@@ -190,6 +190,26 @@ try {
   const crowded = await compareMesh(indexOnly);
   assert.deepEqual(crowded, alone, 'Unrelated bodies changed the CAD mask or its mesh.');
 
+  const panel = 'Thin panel';
+  await execute('solid.box', { length: 4, width: 4, height: 0.04, corner: [60, 0, 0], body_name: panel });
+  const panelFaces = (await execute('model.faces', { body: panel })).faces;
+  const topPanel = panelFaces.find(face => face.plane_normal?.[2] > 0.99);
+  const bottomPanel = panelFaces.find(face => face.plane_normal?.[2] < -0.99);
+  const panelOptions = { ...selected, body: [{ type: 'body', name: panel }], exclude_faces: [], depth: 0.01, spacing: 2 };
+  const wrongCap = { type: 'face', body: panel, index: topPanel.index, point: bottomPanel.point };
+  const beforePanel = await bodies();
+  for (const invalidMask of [
+    { ...panelOptions, include_faces: [wrongCap] },
+    { ...panelOptions, coverage: 'whole-body', exclude_faces: [wrongCap] },
+  ]) {
+    const reply = await call(name, invalidMask);
+    assert(reply.isError && /pick point does not match the selected CAD face/i.test(JSON.stringify(reply.content)),
+      'An exact CAD mask accepted a point from the opposite thin cap.');
+  }
+  assert.deepEqual(await bodies(), beforePanel);
+  const thinMesh = await compareMesh({ ...panelOptions, include_faces: [{ ...wrongCap, point: topPanel.point }] });
+  assert(thinMesh.positions.some(([, , z]) => z > 0.043), 'BumpMesh rejected or lost a valid thin cap pick.');
+
   const slot = narrowSlot();
   await execute('timeline.add', { feature: { type: 'mesh_import', component: 0, name: slot.name,
     body_names: [slot.name], file: 'Synthetic narrow-slot regression', meshes: [slot] } });
