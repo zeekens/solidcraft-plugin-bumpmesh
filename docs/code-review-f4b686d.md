@@ -14,7 +14,7 @@ Each batch can send 256 rays through `view.pick` with `all: true`. SolidCraft in
 
 In isolated 0.54.1 tests, 256 rays across one synthetic box returned 33,251 bytes. The same ray count across 13 boxes returned 434,779 bytes. A separate native plugin test on a 22 × 16 × 10 mm rounded box baked its top alone with 2,226 triangles. Adding 24 enclosing visible boxes made the request fail with `plugin limit exceeded: command result size`, with no change to the selected part.
 
-Prefer triangle-to-face ownership from SolidCraft, or a target-body ray query that returns compact hit data. On current hosts, choose smaller batches before issuing the queries. Once a reply exceeds the limit, SolidCraft records a failure for the entire invocation. The user can isolate the body and retry in a fresh invocation. [SolidCraft host error handling](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/crates/craft-plugin-wasm/src/native.rs#L410-L414) · [Invocation result check](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/crates/craft-plugin-wasm/src/native.rs#L1298-L1304)
+Prefer triangle-to-face ownership from SolidCraft, or a target-body ray query that returns compact hit data. On current hosts, choose smaller batches before issuing the queries. Once a reply exceeds the limit, SolidCraft records a failure for the entire invocation. The user can isolate the body and retry in a fresh invocation. [SolidCraft host error handling](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/crates/craft-plugin-wasm/src/native.rs#L410-L414) · [Invocation result check](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/crates/craft-plugin-wasm/src/native.rs#L1307-L1312)
 
 ### P3 · Host-command replies accumulate guest memory until the invocation ends
 
