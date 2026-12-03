@@ -53,25 +53,47 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not wrap the SolidCraft plugin component
 if ($LASTEXITCODE -ne 0) { throw 'The component failed WebAssembly validation.' }
 
 $packageManifest = Join-Path $package 'plugin.json'
-$packageFiles = @($packageManifest, $component, (Join-Path $package 'texture-credits.json'), (Join-Path $package 'previews'))
+$packageEntries = @('plugin.json', $manifest.runtime.module, 'texture-credits.json')
+$builtManifest = Get-Content -LiteralPath $packageManifest -Raw | ConvertFrom-Json
+foreach ($option in $builtManifest.runtime.entries[0].input_schema.properties.texture.oneOf) {
+    $image = $option.'x-solidcraft-image'
+    if ($image -notmatch '^previews/[a-z0-9-]+\.png$') { throw 'Invalid bundled preview path.' }
+    $packageEntries += $image
+}
 $packageNotice = Join-Path $package 'NOTICE.md'
 Copy-Item -LiteralPath (Join-Path $repo 'NOTICE.md') -Destination $packageNotice
-$packageFiles += $packageNotice
+$packageEntries += 'NOTICE.md'
 $packageLicense = Join-Path $package 'LICENSE'
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $packageLicense
-$packageFiles += $packageLicense
+$packageEntries += 'LICENSE'
 foreach ($license in @('LICENSE-MIT', 'LICENSE-APACHE')) {
     $packageLicense = Join-Path $package $license
     Copy-Item -LiteralPath (Join-Path $repo "wit/licenses/$license") -Destination $packageLicense
-    $packageFiles += $packageLicense
+    $packageEntries += $license
 }
 foreach ($license in @('THREE-MIT.txt', 'QUICKJS-MIT.txt', 'JAVY-APACHE-LLVM.txt')) {
     $packageLicense = Join-Path $package $license
     Copy-Item -LiteralPath (Join-Path $repo "vendor/licenses/$license") -Destination $packageLicense
-    $packageFiles += $packageLicense
+    $packageEntries += $license
 }
 
+# Include only the current manifest's preview assets, even on an incremental build.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = Join-Path $target "$($manifest.id)-$($manifest.version).zip"
-Compress-Archive -LiteralPath $packageFiles -DestinationPath $archive -Force
+$pendingArchive = Join-Path $target ([System.IO.Path]::GetRandomFileName())
+try {
+    $zip = [System.IO.Compression.ZipFile]::Open($pendingArchive, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($entry in $packageEntries) {
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, (Join-Path $package $entry), $entry, [System.IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    Move-Item -LiteralPath $pendingArchive -Destination $archive -Force
+} finally {
+    if (Test-Path -LiteralPath $pendingArchive) { Remove-Item -LiteralPath $pendingArchive }
+}
 Write-Host "Built SolidCraft plugin package at $package"
 Write-Host "Built installable archive at $archive"
