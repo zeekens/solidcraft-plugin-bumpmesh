@@ -4,7 +4,7 @@
 
 ## Use in SolidCraft
 
-Install `target/solidcraft-bumpmesh-0.6.0-surfaces.1.zip` from **Preferences → Plugins**. Select a closed top-level body and choose **Model → Plugins → BumpMesh Texture**. The texture picker shows pictures for all 101 presets from the pinned BumpMesh gallery, including Brick, Carbon Fiber, Twill and Roof Tiles. Set projection, relief height and mesh resolution. Preview uses a coarser mesh. **Run** bakes the selected settings.
+Install `target/solidcraft-bumpmesh-0.6.0-surfaces.2.zip` from **Preferences → Plugins**. Select a closed top-level body and choose **Model → Plugins → BumpMesh Texture**. The texture picker shows pictures for all 101 presets from the pinned BumpMesh gallery, including Brick, Carbon Fiber, Twill and Roof Tiles. Set projection, relief height and mesh resolution. Preview uses a coarser mesh. **Run** bakes the selected settings.
 
 Tile width sets both dimensions by default. Enable **Independent tile height** to set U and V separately. Offsets are measured in tile repeats before rotation, so `0.25` shifts by a quarter of a tile. Outline wrap fits a whole number of tiles around the body. Offsets shift the pattern at the join and rotations in multiples of 90° keep the join continuous.
 

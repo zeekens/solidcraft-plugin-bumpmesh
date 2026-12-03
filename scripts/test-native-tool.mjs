@@ -113,6 +113,9 @@ try {
   const fill = { ...selected, coverage: 'connected-fill', include_faces: [topPick] };
   const invalidSeed = await call(name, { ...fill, include_faces: [{ ...topPick, point: [1000, 1000, 1000] }] });
   assert(invalidSeed.isError && /fill point/i.test(JSON.stringify(invalidSeed.content)));
+  const mismatchedSeed = await call(name, { ...fill, exclude_faces: [], include_faces: [{ ...topPick, point: wall.point }] });
+  assert(mismatchedSeed.isError && /fill point does not match the selected face/i.test(JSON.stringify(mismatchedSeed.content)),
+    'Connected fill accepted a point from a different face.');
   assert.deepEqual(await bodies(), ['Body1']);
   for (const settings of [{ ...selected, include_faces: [topPick] }, fill]) {
     const baked = resultOf(await call(name, settings)).result;
