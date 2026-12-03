@@ -1,36 +1,43 @@
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { PNG } from 'pngjs';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
-const output = process.argv[2];
-if (!output) throw new Error('Pass the output JavaScript bundle path');
+const [output, packagePath] = process.argv.slice(2);
+if (!output || !packagePath) throw new Error('Pass the JavaScript bundle path and plugin package directory.');
+const assetFolder = new URL('../vendor/bumpmesh/catalog/', import.meta.url);
+const textureCredits = new URL('catalog.json', assetFolder);
+const { textures } = JSON.parse(readFileSync(textureCredits, 'utf8'));
+const manifest = JSON.parse(readFileSync(new URL('../plugin/solidcraft-bumpmesh/plugin.json', import.meta.url), 'utf8'));
+const textureSchema = manifest.runtime.entries[0].input_schema.properties.texture;
+textureSchema.oneOf = textures.map(({ id, name }) => ({ const: id, title: name, 'x-solidcraft-image': `previews/${id}.png` }));
+if (!textureSchema.oneOf.some(option => option.const === textureSchema.default)) throw new Error('The default texture is missing.');
+
+const previews = join(packagePath, 'previews');
+mkdirSync(previews, { recursive: true });
+copyFileSync(textureCredits, join(packagePath, 'texture-credits.json'));
+for (const { id } of textures) copyFileSync(new URL(`previews/${id}.png`, assetFolder), join(previews, `${id}.png`));
+writeFileSync(join(packagePath, 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
 // Select the packaged Mesh/Vector3 dependency and omit the browser CDN fallback.
 const localComponents = {
   name: 'local-bumpmesh-components',
   setup(builder) {
     builder.onResolve({ filter: /(?:^|\/)threeCompat\.js$/ }, () => ({ path: 'three', namespace: 'bumpmesh-local' }));
-    builder.onResolve({ filter: /^bumpmesh-texture:/ }, args => ({ path: args.path.split(':')[1], namespace: 'bumpmesh-local' }));
+    builder.onResolve({ filter: /^bumpmesh:textures$/ }, () => ({ path: 'textures', namespace: 'bumpmesh-local' }));
     builder.onLoad({ filter: /.*/, namespace: 'bumpmesh-local' }, args => {
       if (args.path === 'three') {
         return { contents: "import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3 } from 'three'; export const THREE = { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3 };", resolveDir: directory };
       }
-      if (!['twill.png', 'roofTiles.png'].includes(args.path)) throw new Error('Unknown bundled heightmap');
-      const source = PNG.sync.read(readFileSync(new URL(`../vendor/bumpmesh/textures/${args.path}`, import.meta.url)));
-      const width = Math.min(128, source.width);
-      const height = Math.min(128, source.height);
-      const pixels = [];
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const sx = Math.floor((x + 0.5) * source.width / width);
-          const sy = Math.floor((y + 0.5) * source.height / height);
-          const i = 4 * (sy * source.width + sx);
-          pixels.push(...source.data.subarray(i, i + 4));
-        }
-      }
-      return { contents: `export default { width: ${width}, height: ${height}, data: new Uint8ClampedArray([${pixels.join(',')}]) };` };
+      const heightmaps = Object.fromEntries(textures.map(({ id }) => {
+        const { width, height, data } = PNG.sync.read(readFileSync(new URL(`heightmaps/${id}.png`, assetFolder)));
+        const pixels = Buffer.alloc(width * height);
+        for (let i = 0; i < pixels.length; i++) pixels[i] = data[4 * i];
+        return [id, { width, height, pixels: pixels.toString('latin1') }];
+      }));
+      return { contents: `export default ${JSON.stringify(heightmaps)};` };
     });
   },
 };

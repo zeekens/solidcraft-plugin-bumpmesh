@@ -35,7 +35,7 @@ $package = Join-Path $target 'plugin/solidcraft-bumpmesh'
 $null = New-Item -ItemType Directory -Force -Path $package
 $component = Join-Path $package $manifest.runtime.module
 
-& $node (Join-Path $repo 'engine/bundle.mjs') $engineJs
+& $node (Join-Path $repo 'engine/bundle.mjs') $engineJs $package
 if ($LASTEXITCODE -ne 0) { throw 'BumpMesh bundling failed. Install the pinned build dependencies with npm ci --prefix engine.' }
 & $javy build -C deterministic=y -C source=omitted -J event-loop=y -J simd-json-builtins=n $engineJs -o $engineWasm
 if ($LASTEXITCODE -ne 0) { throw 'Javy could not compile the bundled BumpMesh engine.' }
@@ -53,8 +53,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not wrap the SolidCraft plugin component
 if ($LASTEXITCODE -ne 0) { throw 'The component failed WebAssembly validation.' }
 
 $packageManifest = Join-Path $package 'plugin.json'
-Copy-Item -LiteralPath $sourceManifest -Destination $packageManifest
-$packageFiles = @($packageManifest, $component)
+$packageFiles = @($packageManifest, $component, (Join-Path $package 'texture-credits.json'), (Join-Path $package 'previews'))
 $packageNotice = Join-Path $package 'NOTICE.md'
 Copy-Item -LiteralPath (Join-Path $repo 'NOTICE.md') -Destination $packageNotice
 $packageFiles += $packageNotice

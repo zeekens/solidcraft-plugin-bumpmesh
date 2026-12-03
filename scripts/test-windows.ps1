@@ -149,6 +149,7 @@ $testDirectory = Join-Path $testPackage 'tests'
 $settingsDirectory = Join-Path $runDirectory 'settings'
 $null = New-Item -ItemType Directory -Path $emptyPlugins, $testDirectory, $settingsDirectory -Force
 Copy-Item -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module) -Destination $testPackage
+Copy-Item -LiteralPath (Join-Path $package 'previews') -Destination $testPackage -Recurse
 
 $shape = @(
     @{ command = 'solid.box'; params = @{ length = 22; width = 16; height = 10; corner = @(0, 0, 0) } },
@@ -175,7 +176,7 @@ $fine.resolution = 0.9
 $invalid = $options.Clone()
 $invalid.depth = -0.5
 $invalidHeight = $options.Clone()
-$invalidHeight.texture = 'staggered-bricks'
+$invalidHeight.texture = 'brick'
 $invalidHeight.independent_spacing = $true
 $invalidHeight.spacing_v = 0
 $cases = @{
@@ -263,7 +264,7 @@ try {
     }
 
     $brick = $options.Clone()
-    $brick.texture = 'staggered-bricks'
+    $brick.texture = 'brick'
     $brick.resolution = 1.3
     $placements = [ordered]@{
         'default' = @{}
@@ -282,7 +283,7 @@ try {
         $apply.params.params = $brickOptions
         $sample = Invoke-DesignScript -Name "brick-$($placement.Key)" -Steps @($apply, $texturedMesh) -Arguments @('--in', $sourceDesign)
         if ($sample[0].result.name -ne $meshName -or $sample[0].result.triangles -ne $sample[1].triangles.Count) {
-            throw "Unexpected Staggered Bricks mesh for $($placement.Key)."
+            throw "Unexpected BumpMesh Brick mesh for $($placement.Key)."
         }
         Assert-ClosedMesh -Mesh $sample[1]
         $geometry = Get-MeshGeometry -Mesh $sample[1]
@@ -299,16 +300,34 @@ try {
             }
         }
     }
+
+    $faceInfo = Invoke-DesignScript -Name 'rounded-box-faces' -Steps @(@{
+        command = 'model.faces'; params = @{ body = 'Body1' }
+    }) -Arguments @('--in', $sourceDesign)
+    $wall = $faceInfo[0].faces | Where-Object { $_.plane_normal -and $_.plane_normal[0] -gt 0.99 } | Select-Object -First 1
+    if ($null -eq $wall) { throw 'The rounded-box fixture has no right wall.' }
+    $masked = $brick.Clone()
+    $masked.exclude_faces = @(@{ type = 'face'; body = 'Body1'; index = $wall.index; point = $wall.point })
+    $apply.params.params = $masked
+    $sample = Invoke-DesignScript -Name 'exclude-right-wall' -Steps @($apply, $texturedMesh) -Arguments @('--in', $sourceDesign)
+    Assert-ClosedMesh -Mesh $sample[1]
+    $wallVertices = @($sample[1].positions | Where-Object { $_[0] -ge 21.99 -and $_[1] -gt 3.5 -and $_[1] -lt 12.5 -and $_[2] -gt 0.2 -and $_[2] -lt 9.8 })
+    if ($wallVertices.Count -eq 0 -or ($wallVertices | Where-Object { [Math]::Abs($_[0] - 22) -gt 0.00001 })) {
+        throw 'Face exclusion did not keep the selected wall smooth.'
+    }
+    if (-not ($sample[1].positions | Where-Object { $_[0] -lt -0.06 })) {
+        throw 'Face exclusion suppressed the opposite wall too.'
+    }
     # Install only after the save/reopen check has exercised the empty plugin folder.
     $mcpArchive = Join-Path $runDirectory 'mcp-plugin.zip'
-    Compress-Archive -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module) -DestinationPath $mcpArchive
+    Compress-Archive -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module), (Join-Path $package 'previews') -DestinationPath $mcpArchive
     $node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     & $node (Join-Path $PSScriptRoot 'test-native-tool.mjs') $solidCraft $emptyPlugins $sourceDesign $manifest.version $mcpArchive
     if ($LASTEXITCODE -ne 0) { throw 'The SolidCraft MCP plugin regression failed.' }
 
     Write-Host ('Verified the BumpMesh engine on four sides and four corners. {0} closed triangles, {1:F4} mm peak radial relief.' -f $mesh.triangles.Count, $peak)
     Write-Host 'Verified the Twill preset through all seven other projection modes.'
-    Write-Host 'Verified the Staggered Bricks wrap, independent tile height, both offsets, and rotation.'
+    Write-Host 'Verified BumpMesh Brick placement and exclusion of one wall, with relief on the opposite wall.'
     Write-Host 'Verified source geometry, Undo/Redo, reopen, selected-body STL and 3MF, and zero depth.'
     Write-Host "Test artifacts are under $runDirectory"
 } finally {

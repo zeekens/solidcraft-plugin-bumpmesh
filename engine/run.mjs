@@ -2,16 +2,14 @@
 import { runExportPipeline } from '../vendor/bumpmesh/js/exportPipeline.js';
 import { buildOutlineWrap, OUTLINE_CUT_STEP_MM } from '../vendor/bumpmesh/js/outlineWrap.js';
 import { MODE_OUTLINE_WRAP } from '../vendor/bumpmesh/js/mapping.js';
-import staggeredBricks from './staggered-bricks.mjs';
-import twill from 'bumpmesh-texture:twill.png';
-import roofTiles from 'bumpmesh-texture:roofTiles.png';
+import presets from 'bumpmesh:textures';
+import { buildFaceMask, excludedFaceIds, sourceTolerance } from './face-mask.mjs';
 
 // Pipeline yields are only scheduling hints. The SolidCraft guest uses its
 // own bounded job, and the engine has neither a real clock nor a timer service.
 globalThis.setTimeout = callback => callback();
 globalThis.performance = { now: () => 0 };
 
-const presets = { twill, 'roof-tiles': roofTiles, 'staggered-bricks': staggeredBricks };
 const maxTriangles = 16_384;
 const maxVertices = 8_192;
 
@@ -64,9 +62,12 @@ function packMesh(soup) {
 }
 
 async function texture(request) {
-  const { mesh, options } = request;
-  const image = presets[options.texture];
-  if (!image) throw new Error('Choose a bundled BumpMesh texture.');
+  const { mesh, options, excluded } = request;
+  const { width, height, pixels } = presets[options.texture];
+  // BumpMesh samples only the red channel. Decode the chosen map once per run.
+  const data = new Uint8Array(4 * pixels.length);
+  for (let i = 0; i < pixels.length; i++) data[4 * i] = pixels.charCodeAt(i);
+  const faceWeights = excluded.size ? buildFaceMask(mesh, excluded, rays => host('view.pick', { rays, all: true })) : null;
   const bounds = boundsOf(mesh.positions);
   const positions = new Float32Array(mesh.triangles.length * 9);
   let at = 0;
@@ -96,7 +97,7 @@ async function texture(request) {
     settings.outlineWrap = buildOutlineWrap(positions);
   }
   const result = await runExportPipeline({
-    bounds, positions, mode: 'export', imageData: image, imgWidth: image.width, imgHeight: image.height,
+    bounds, positions, faceWeights, mode: 'export', imageData: { data }, imgWidth: width, imgHeight: height,
     settings, regularizeOpts: {
       aspectThreshold: 5, slack: 3, aggressiveSlack: 8, extremeSliverAspect: 8,
       maxNormalDeltaCos: Math.cos(15 * Math.PI / 180), aggressiveNormalDeltaCos: Math.cos(25 * Math.PI / 180), preserveExcluded: true,
@@ -179,12 +180,13 @@ async function apply(parameters) {
   const {
     body, projection = 'outline-wrap', texture: preset = 'twill', spacing = 8, depth = 0.25,
     resolution = 1.1, keep_caps = true, independent_spacing = false, spacing_v = 8,
-    offset_u = 0, offset_v = 0, rotation = 0,
+    offset_u = 0, offset_v = 0, rotation = 0, exclude_faces = [],
   } = parameters;
   const pick = Array.isArray(body) && body.length === 1 ? body[0] : null;
   if (pick?.type !== 'body' || typeof pick.name !== 'string' || !pick.name.trim()) {
     throw new Error('Select exactly one body.');
   }
+  const excluded = excludedFaceIds(exclude_faces, pick.name);
   const mapping = projections.get(projection);
   if (mapping === undefined || !Object.hasOwn(presets, preset) || typeof keep_caps !== 'boolean') {
     throw new Error('Choose a BumpMesh projection and bundled heightmap.');
@@ -203,7 +205,7 @@ async function apply(parameters) {
   const before = host('document.inspect', inspectOptions);
   const matching = before.bodies.filter(candidate => candidate.name === pick.name);
   if (matching.length !== 1 || !matching[0].visible) throw new Error('Select one visible body with an unambiguous name.');
-  const source = host('model.mesh', { body: pick.name });
+  const source = host('model.mesh', { body: pick.name, tolerance: sourceTolerance });
   if (source.component !== 0 || source.frame !== 'component-local-mm') throw new Error('Select a top-level body.');
   const sourceVertexCount = source.positions.length;
   const sourceTriangles = source.triangles.flat();
@@ -219,7 +221,7 @@ async function apply(parameters) {
   };
   const mesh = depth === 0
     ? { positions: source.positions.flat(), triangles: sourceTriangles }
-    : await texture({ mesh: source, options });
+    : await texture({ mesh: source, options, excluded });
   const vertexCount = mesh.positions.length / 3;
   if (depth !== 0) assertClosed(vertexCount, mesh.triangles);
   const base = `Textured ${pick.name}`;

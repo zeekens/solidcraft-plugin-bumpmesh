@@ -1,9 +1,9 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "BumpMesh Surface Texturing",
-  "version": "0.4.0-engine.3",
+  "version": "0.5.0-catalog.1",
   "min_host_version": "0.53.0",
-  "description": "Apply physical surface relief to one closed top-level body. Wrap, scale and position a tiled BumpMesh texture, then bake a separate mesh while preserving the source body.",
+  "description": "Apply physical surface relief to one closed top-level body. Browse the local BumpMesh texture catalog, position the pattern and pick CAD faces to keep smooth. Bake a separate mesh while preserving the source body.",
   "capabilities": [
     "commands@0.2"
   ],
@@ -12,6 +12,7 @@
     "commands": [
       "document.inspect",
       "model.mesh",
+      "view.pick",
       "plugin.preview",
       "timeline.add"
     ],
@@ -39,24 +40,22 @@
                 ]
               }
             },
+            "exclude_faces": {
+              "type": "array",
+              "title": "Exclude faces",
+              "description": "Pick CAD faces on the selected body to keep smooth. Tool calls use face references with type face, body name and the zero-based index from model.faces.",
+              "maxItems": 128,
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "face"
+                ]
+              }
+            },
             "texture": {
               "type": "string",
               "title": "BumpMesh texture",
-              "default": "twill",
-              "oneOf": [
-                {
-                  "const": "twill",
-                  "title": "Twill"
-                },
-                {
-                  "const": "roof-tiles",
-                  "title": "Roof Tiles"
-                },
-                {
-                  "const": "staggered-bricks",
-                  "title": "Staggered Bricks"
-                }
-              ]
+              "default": "twill"
             },
             "projection": {
               "type": "string",

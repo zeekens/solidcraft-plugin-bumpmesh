@@ -1,0 +1,824 @@
+{
+  "revision": "a2f8db6af96ecbec21e5861ccba673519f91b59e",
+  "textures": [
+    {
+      "id": "armor",
+      "name": "Armor",
+      "category": "natural",
+      "file": "textures/armor.png",
+      "thumbnail": "textures/thumbs/armor.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "art-deco",
+      "name": "Art Deco",
+      "category": "patterns",
+      "file": "textures/artDeco.png",
+      "thumbnail": "textures/thumbs/artDeco.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "autumn",
+      "name": "Autumn",
+      "category": "patterns",
+      "file": "textures/hero-autumn.png",
+      "thumbnail": "textures/thumbs/hero-autumn.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "aztec",
+      "name": "Aztec",
+      "category": "patterns",
+      "file": "textures/hero-aztec.png",
+      "thumbnail": "textures/thumbs/hero-aztec.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "bamboo",
+      "name": "Bamboo",
+      "category": "patterns",
+      "file": "textures/hero-bamboo.png",
+      "thumbnail": "textures/thumbs/hero-bamboo.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "bamboo-culms",
+      "name": "Bamboo Culms",
+      "category": "natural",
+      "file": "textures/bambooCulms.png",
+      "thumbnail": "textures/thumbs/bambooCulms.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "bank-note",
+      "name": "Bank Note",
+      "category": "patterns",
+      "file": "textures/hero-bank-note.png",
+      "thumbnail": "textures/thumbs/hero-bank-note.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "bark",
+      "name": "Bark",
+      "category": "natural",
+      "file": "textures/bark.png",
+      "thumbnail": "textures/thumbs/bark.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=Bark001"
+    },
+    {
+      "id": "basket",
+      "name": "Basket",
+      "category": "fabric",
+      "file": "textures/basket.png",
+      "thumbnail": "textures/thumbs/basket.webp",
+      "credit": "ff"
+    },
+    {
+      "id": "basket-2",
+      "name": "Basket 2",
+      "category": "fabric",
+      "file": "textures/basket_02.png",
+      "thumbnail": "textures/thumbs/basket_02.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "brick",
+      "name": "Brick",
+      "category": "geometric",
+      "file": "textures/brick.png",
+      "thumbnail": "textures/thumbs/brick.webp",
+      "credit": "ff"
+    },
+    {
+      "id": "brick-2",
+      "name": "Brick 2",
+      "category": "geometric",
+      "file": "textures/brick_02.png",
+      "thumbnail": "textures/thumbs/brick_02.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "brushed",
+      "name": "Brushed",
+      "category": "mold",
+      "file": "textures/brushed.png",
+      "thumbnail": "textures/thumbs/brushed.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "bubble",
+      "name": "Bubble",
+      "category": "organic",
+      "file": "textures/bubble.png",
+      "thumbnail": "textures/thumbs/bubble.webp",
+      "credit": "ff"
+    },
+    {
+      "id": "bubbles",
+      "name": "Bubbles",
+      "category": "patterns",
+      "file": "textures/hero-bubbles.png",
+      "thumbnail": "textures/thumbs/hero-bubbles.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "cage",
+      "name": "Cage",
+      "category": "geometric",
+      "file": "textures/hero-cage.png",
+      "thumbnail": "textures/thumbs/hero-cage.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "carbon-fiber",
+      "name": "Carbon Fiber",
+      "category": "fabric",
+      "file": "textures/carbonFiber.jpg",
+      "thumbnail": "textures/thumbs/carbonFiber.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "carbon-twill",
+      "name": "Carbon Twill",
+      "category": "fabric",
+      "file": "textures/carbonTwill.png",
+      "thumbnail": "textures/thumbs/carbonTwill.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "chainmail",
+      "name": "Chainmail",
+      "category": "fabric",
+      "file": "textures/chainmail.png",
+      "thumbnail": "textures/thumbs/chainmail.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "chevron",
+      "name": "Chevron",
+      "category": "geometric",
+      "file": "textures/chevron.png",
+      "thumbnail": "textures/thumbs/chevron.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "circles",
+      "name": "Circles",
+      "category": "geometric",
+      "file": "textures/circles.png",
+      "thumbnail": "textures/thumbs/circles.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "classic-flutes",
+      "name": "Classic Flutes",
+      "category": "geometric",
+      "file": "textures/flutes.png",
+      "thumbnail": "textures/thumbs/flutes.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "cobblestone",
+      "name": "Cobblestone",
+      "category": "natural",
+      "file": "textures/cobblestone.png",
+      "thumbnail": "textures/thumbs/cobblestone.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "concrete",
+      "name": "Concrete",
+      "category": "mold",
+      "file": "textures/concrete.png",
+      "thumbnail": "textures/thumbs/concrete.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "connections",
+      "name": "Connections",
+      "category": "patterns",
+      "file": "textures/hero-connections.png",
+      "thumbnail": "textures/thumbs/hero-connections.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "crystal",
+      "name": "Crystal",
+      "category": "organic",
+      "file": "textures/crystal.png",
+      "thumbnail": "textures/thumbs/crystal.webp",
+      "credit": "ff"
+    },
+    {
+      "id": "cubes",
+      "name": "Cubes",
+      "category": "geometric",
+      "file": "textures/cubes.png",
+      "thumbnail": "textures/thumbs/cubes.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "current",
+      "name": "Current",
+      "category": "patterns",
+      "file": "textures/hero-current.png",
+      "thumbnail": "textures/thumbs/hero-current.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "curtain",
+      "name": "Curtain",
+      "category": "patterns",
+      "file": "textures/hero-curtain.png",
+      "thumbnail": "textures/thumbs/hero-curtain.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "death-star",
+      "name": "Death Star",
+      "category": "patterns",
+      "file": "textures/hero-death-star.png",
+      "thumbnail": "textures/thumbs/hero-death-star.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "dots",
+      "name": "Dots",
+      "category": "geometric",
+      "file": "textures/dots.png",
+      "thumbnail": "textures/thumbs/dots.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "endless-clouds",
+      "name": "Endless Clouds",
+      "category": "patterns",
+      "file": "textures/hero-endless-clouds.png",
+      "thumbnail": "textures/thumbs/hero-endless-clouds.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "eyes",
+      "name": "Eyes",
+      "category": "patterns",
+      "file": "textures/hero-eyes.png",
+      "thumbnail": "textures/thumbs/hero-eyes.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "falling-triangles",
+      "name": "Falling Triangles",
+      "category": "geometric",
+      "file": "textures/hero-falling-triangles.png",
+      "thumbnail": "textures/thumbs/hero-falling-triangles.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "fine-leather",
+      "name": "Fine Leather",
+      "category": "mold",
+      "file": "textures/fineLeather.png",
+      "thumbnail": "textures/thumbs/fineLeather.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "fine-ribs",
+      "name": "Fine Ribs",
+      "category": "geometric",
+      "file": "textures/fineRibs.png",
+      "thumbnail": "textures/thumbs/fineRibs.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "fine-stipple",
+      "name": "Fine Stipple",
+      "category": "mold",
+      "file": "textures/fineStipple.png",
+      "thumbnail": "textures/thumbs/fineStipple.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "fish-scales",
+      "name": "Fish Scales",
+      "category": "natural",
+      "file": "textures/fishScales.png",
+      "thumbnail": "textures/thumbs/fishScales.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "flagstone",
+      "name": "Flagstone",
+      "category": "natural",
+      "file": "textures/flagstone.png",
+      "thumbnail": "textures/thumbs/flagstone.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "flipped-diamonds",
+      "name": "Flipped Diamonds",
+      "category": "geometric",
+      "file": "textures/hero-flipped-diamonds.png",
+      "thumbnail": "textures/thumbs/hero-flipped-diamonds.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "floating-cogs",
+      "name": "Floating Cogs",
+      "category": "patterns",
+      "file": "textures/hero-floating-cogs.png",
+      "thumbnail": "textures/thumbs/hero-floating-cogs.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "formal-invitation",
+      "name": "Formal Invitation",
+      "category": "patterns",
+      "file": "textures/hero-formal-invitation.png",
+      "thumbnail": "textures/thumbs/hero-formal-invitation.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "four-point-stars",
+      "name": "Four Point Stars",
+      "category": "geometric",
+      "file": "textures/hero-four-point-stars.png",
+      "thumbnail": "textures/thumbs/hero-four-point-stars.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "grid",
+      "name": "Grid",
+      "category": "geometric",
+      "file": "textures/grid.png",
+      "thumbnail": "textures/thumbs/grid.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "grip-surface",
+      "name": "Grip Surface",
+      "category": "grip",
+      "file": "textures/gripSurface.png",
+      "thumbnail": "textures/thumbs/gripSurface.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "groovy",
+      "name": "Groovy",
+      "category": "patterns",
+      "file": "textures/hero-groovy.png",
+      "thumbnail": "textures/thumbs/hero-groovy.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "haircell",
+      "name": "Haircell",
+      "category": "mold",
+      "file": "textures/haircell.png",
+      "thumbnail": "textures/thumbs/haircell.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "hammered",
+      "name": "Hammered",
+      "category": "mold",
+      "file": "textures/hammered.png",
+      "thumbnail": "textures/thumbs/hammered.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "happy-intersection",
+      "name": "Happy Intersection",
+      "category": "patterns",
+      "file": "textures/hero-happy-intersection.png",
+      "thumbnail": "textures/thumbs/hero-happy-intersection.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "hexagon",
+      "name": "Hexagon",
+      "category": "geometric",
+      "file": "textures/hexagon.png",
+      "thumbnail": "textures/thumbs/hexagon.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "hexagon-outline",
+      "name": "Hexagon Outline",
+      "category": "geometric",
+      "file": "textures/hero-hexagons.png",
+      "thumbnail": "textures/thumbs/hero-hexagons.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "hexagons",
+      "name": "Hexagons",
+      "category": "geometric",
+      "file": "textures/hexagons.png",
+      "thumbnail": "textures/thumbs/hexagons.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "intersecting-circles",
+      "name": "Intersecting Circles",
+      "category": "geometric",
+      "file": "textures/hero-intersecting-circles.png",
+      "thumbnail": "textures/thumbs/hero-intersecting-circles.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "isogrid",
+      "name": "Isogrid",
+      "category": "grip",
+      "file": "textures/isogrid.png",
+      "thumbnail": "textures/thumbs/isogrid.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "knitting",
+      "name": "Knitting",
+      "category": "fabric",
+      "file": "textures/knitting.png",
+      "thumbnail": "textures/thumbs/knitting.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "knurling",
+      "name": "Knurling",
+      "category": "grip",
+      "file": "textures/knurling.png",
+      "thumbnail": "textures/thumbs/knurling.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "labyrinth",
+      "name": "Labyrinth",
+      "category": "organic",
+      "file": "textures/labyrinth.png",
+      "thumbnail": "textures/thumbs/labyrinth.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "leather-2",
+      "name": "Leather 2",
+      "category": "natural",
+      "file": "textures/leather2.png",
+      "thumbnail": "textures/thumbs/leather2.webp",
+      "credit": "ff"
+    },
+    {
+      "id": "leaves",
+      "name": "Leaves",
+      "category": "natural",
+      "file": "textures/leaves.png",
+      "thumbnail": "textures/thumbs/leaves.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=ScatteredLeaves007"
+    },
+    {
+      "id": "lips",
+      "name": "Lips",
+      "category": "patterns",
+      "file": "textures/hero-lips.png",
+      "thumbnail": "textures/thumbs/hero-lips.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "lisbon",
+      "name": "Lisbon",
+      "category": "patterns",
+      "file": "textures/hero-lisbon.png",
+      "thumbnail": "textures/thumbs/hero-lisbon.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "loader-tire",
+      "name": "Loader Tire",
+      "category": "tires",
+      "file": "textures/tireLoader.png",
+      "thumbnail": "textures/thumbs/tireLoader.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "melt",
+      "name": "Melt",
+      "category": "patterns",
+      "file": "textures/hero-melt.png",
+      "thumbnail": "textures/thumbs/hero-melt.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "mud-terrain-tire",
+      "name": "Mud-Terrain Tire",
+      "category": "tires",
+      "file": "textures/tireMudTerrain.png",
+      "thumbnail": "textures/thumbs/tireMudTerrain.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "noise",
+      "name": "Noise",
+      "category": "organic",
+      "file": "textures/noise.png",
+      "thumbnail": "textures/thumbs/noise.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "pine-bark",
+      "name": "Pine Bark",
+      "category": "natural",
+      "file": "textures/pineBark.png",
+      "thumbnail": "textures/thumbs/pineBark.webp",
+      "credit": "cc0",
+      "source": "https://polyhaven.com/a/pine_bark"
+    },
+    {
+      "id": "plain-weave",
+      "name": "Plain Weave",
+      "category": "fabric",
+      "file": "textures/plainWeave.png",
+      "thumbnail": "textures/thumbs/plainWeave.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "plus",
+      "name": "Plus",
+      "category": "geometric",
+      "file": "textures/plus.png",
+      "thumbnail": "textures/thumbs/plus.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "rain",
+      "name": "Rain",
+      "category": "geometric",
+      "file": "textures/hero-rain.png",
+      "thumbnail": "textures/thumbs/hero-rain.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "roof-tiles",
+      "name": "Roof Tiles",
+      "category": "natural",
+      "file": "textures/roofTiles.png",
+      "thumbnail": "textures/thumbs/roofTiles.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=RoofingTiles002"
+    },
+    {
+      "id": "roof-tiles-2",
+      "name": "Roof Tiles 2",
+      "category": "natural",
+      "file": "textures/roofTiles_02.png",
+      "thumbnail": "textures/thumbs/roofTiles_02.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=RoofingTiles004"
+    },
+    {
+      "id": "sand-matte",
+      "name": "Sand Matte",
+      "category": "mold",
+      "file": "textures/sandMatte.png",
+      "thumbnail": "textures/thumbs/sandMatte.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "sazanami-ripples",
+      "name": "Sazanami Ripples",
+      "category": "organic",
+      "file": "textures/sazanami.png",
+      "thumbnail": "textures/thumbs/sazanami.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "sazanami-s-wave",
+      "name": "Sazanami S-Wave",
+      "category": "organic",
+      "file": "textures/sazanamiSWave.png",
+      "thumbnail": "textures/thumbs/sazanamiSWave.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "shingles",
+      "name": "Shingles",
+      "category": "natural",
+      "file": "textures/shingles.png",
+      "thumbnail": "textures/thumbs/shingles.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=RoofingTiles001"
+    },
+    {
+      "id": "signal",
+      "name": "Signal",
+      "category": "geometric",
+      "file": "textures/hero-signal.png",
+      "thumbnail": "textures/thumbs/hero-signal.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "spark-erosion",
+      "name": "Spark Erosion",
+      "category": "mold",
+      "file": "textures/sparkErosion.png",
+      "thumbnail": "textures/thumbs/sparkErosion.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "speckle",
+      "name": "Speckle",
+      "category": "geometric",
+      "file": "textures/hero-texture.png",
+      "thumbnail": "textures/thumbs/hero-texture.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "square-setts",
+      "name": "Square Setts",
+      "category": "natural",
+      "file": "textures/setts.png",
+      "thumbnail": "textures/thumbs/setts.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "straw",
+      "name": "Straw",
+      "category": "natural",
+      "file": "textures/straw.png",
+      "thumbnail": "textures/thumbs/straw.webp",
+      "credit": "cc0",
+      "source": "https://polyhaven.com/a/thatch_roof_angled"
+    },
+    {
+      "id": "stripes-1",
+      "name": "Stripes 1",
+      "category": "geometric",
+      "file": "textures/stripes.png",
+      "thumbnail": "textures/thumbs/stripes.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "stripes-2",
+      "name": "Stripes 2",
+      "category": "geometric",
+      "file": "textures/stripes_02.png",
+      "thumbnail": "textures/thumbs/stripes_02.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "tachiwaki",
+      "name": "Tachiwaki",
+      "category": "patterns",
+      "file": "textures/tachiwaki.png",
+      "thumbnail": "textures/thumbs/tachiwaki.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "tiles",
+      "name": "Tiles",
+      "category": "geometric",
+      "file": "textures/tiles.png",
+      "thumbnail": "textures/thumbs/tiles.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "tiny-checkers",
+      "name": "Tiny Checkers",
+      "category": "geometric",
+      "file": "textures/hero-tiny-checkers.png",
+      "thumbnail": "textures/thumbs/hero-tiny-checkers.webp",
+      "credit": "hero"
+    },
+    {
+      "id": "touring-tire",
+      "name": "Touring Tire",
+      "category": "tires",
+      "file": "textures/tireTouring.png",
+      "thumbnail": "textures/thumbs/tireTouring.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "tractor-tire",
+      "name": "Tractor Tire",
+      "category": "tires",
+      "file": "textures/tireTractor.png",
+      "thumbnail": "textures/thumbs/tireTractor.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "truck-rib-tire",
+      "name": "Truck Rib Tire",
+      "category": "tires",
+      "file": "textures/tireTruckRib.png",
+      "thumbnail": "textures/thumbs/tireTruckRib.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "twill",
+      "name": "Twill",
+      "category": "fabric",
+      "file": "textures/twill.png",
+      "thumbnail": "textures/thumbs/twill.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=Fabric004"
+    },
+    {
+      "id": "twill-2",
+      "name": "Twill 2",
+      "category": "fabric",
+      "file": "textures/twill_02.png",
+      "thumbnail": "textures/thumbs/twill_02.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=Fabric015"
+    },
+    {
+      "id": "voronoi",
+      "name": "Voronoi",
+      "category": "organic",
+      "file": "textures/voronoi.png",
+      "thumbnail": "textures/thumbs/voronoi.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "wavy-reeds",
+      "name": "Wavy Reeds",
+      "category": "geometric",
+      "file": "textures/wavyReeds.png",
+      "thumbnail": "textures/thumbs/wavyReeds.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "weave-1",
+      "name": "Weave 1",
+      "category": "fabric",
+      "file": "textures/weave.png",
+      "thumbnail": "textures/thumbs/weave.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "weave-2",
+      "name": "Weave 2",
+      "category": "fabric",
+      "file": "textures/weave_02.png",
+      "thumbnail": "textures/thumbs/weave_02.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "weave-3",
+      "name": "Weave 3",
+      "category": "fabric",
+      "file": "textures/weave_03.png",
+      "thumbnail": "textures/thumbs/weave_03.webp",
+      "credit": "ff"
+    },
+    {
+      "id": "wicker",
+      "name": "Wicker",
+      "category": "fabric",
+      "file": "textures/wicker.png",
+      "thumbnail": "textures/thumbs/wicker.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=Wicker001"
+    },
+    {
+      "id": "wicker-2",
+      "name": "Wicker 2",
+      "category": "fabric",
+      "file": "textures/wicker_02.png",
+      "thumbnail": "textures/thumbs/wicker_02.webp",
+      "credit": "cc0",
+      "source": "https://ambientcg.com/view?id=Wicker009A"
+    },
+    {
+      "id": "wood-1",
+      "name": "Wood 1",
+      "category": "natural",
+      "file": "textures/wood.png",
+      "thumbnail": "textures/thumbs/wood.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "wood-2",
+      "name": "Wood 2",
+      "category": "natural",
+      "file": "textures/woodgrain_02.jpg",
+      "thumbnail": "textures/thumbs/woodgrain_02.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "wood-3",
+      "name": "Wood 3",
+      "category": "natural",
+      "file": "textures/woodgrain_03.png",
+      "thumbnail": "textures/thumbs/woodgrain_03.webp",
+      "credit": "bumpmesh"
+    },
+    {
+      "id": "yyy",
+      "name": "YYY",
+      "category": "patterns",
+      "file": "textures/hero-yyy.png",
+      "thumbnail": "textures/thumbs/hero-yyy.webp",
+      "credit": "hero"
+    }
+  ]
+}

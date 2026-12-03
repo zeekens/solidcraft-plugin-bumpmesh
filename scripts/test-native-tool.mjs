@@ -71,12 +71,20 @@ try {
   assert.equal(tool.plugin.version, expectedVersion);
   assert.equal(tool.plugin.effect, 'edit');
   const fields = tool.inputSchema.properties;
-  assert(fields.texture.oneOf.some(option => option.const === 'staggered-bricks'));
+  assert.equal(fields.texture.oneOf.length, 101);
+  assert(fields.texture.oneOf.every(option => option['x-solidcraft-image'] === `previews/${option.const}.png`));
+  assert(fields.texture.oneOf.some(option => option.const === 'brick'));
+  assert(!fields.texture.oneOf.some(option => option.const === 'staggered-bricks'));
+  assert.deepEqual(fields.exclude_faces['x-solidcraft-selection'].accept, ['face']);
   for (const field of ['body', 'spacing', 'spacing_v', 'independent_spacing', 'offset_u', 'offset_v', 'rotation']) {
     assert(Object.hasOwn(fields, field), `MCP is missing the ${field} input.`);
   }
 
-  const options = { body: [{ type: 'body', name: 'Body1' }], texture: 'staggered-bricks', projection: 'outline-wrap',
+  const { faces } = resultOf(await call('execute', { command: 'model.faces', params: { body: 'Body1' } }));
+  const wall = faces.find(face => face.plane_normal?.[0] > 0.99);
+  assert(wall, 'No right wall was available to exclude.');
+  const options = { body: [{ type: 'body', name: 'Body1' }], texture: 'brick', projection: 'outline-wrap',
+    exclude_faces: [{ type: 'face', body: 'Body1', index: wall.index, point: wall.point }],
     spacing: 9.5, independent_spacing: true, spacing_v: 5.75, offset_u: 0.25, offset_v: -0.125,
     rotation: 90, depth: 0.7, resolution: 1.3, keep_caps: true };
   const missingBody = await call(name, { ...options, body: [null] });
@@ -84,6 +92,8 @@ try {
     'MCP did not explain how to correct the missing body selection.');
   const invalid = await call(name, { ...options, spacing_v: 0 });
   assert(invalid.isError && JSON.stringify(invalid.content).includes('spacing_v'), 'MCP accepted zero tile height.');
+  const wrongFace = await call(name, { ...options, exclude_faces: [{ type: 'face', body: 'Other', index: wall.index }] });
+  assert(wrongFace.isError && JSON.stringify(wrongFace.content).includes('selected for texturing'), 'MCP accepted a face from another body.');
   assert.deepEqual(await bodies(), ['Body1']);
   const { result } = resultOf(await call(name, options));
   assert.equal(result.name, 'Textured Body1');
