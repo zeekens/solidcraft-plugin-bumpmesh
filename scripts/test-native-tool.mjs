@@ -79,6 +79,9 @@ try {
   const options = { body: [{ type: 'body', name: 'Body1' }], texture: 'staggered-bricks', projection: 'outline-wrap',
     spacing: 9.5, independent_spacing: true, spacing_v: 5.75, offset_u: 0.25, offset_v: -0.125,
     rotation: 90, depth: 0.7, resolution: 1.3, keep_caps: true };
+  const missingBody = await call(name, { ...options, body: [null] });
+  assert(missingBody.isError && /Select exactly one body\.|params\.body\b/.test(JSON.stringify(missingBody.content)),
+    'MCP did not explain how to correct the missing body selection.');
   const invalid = await call(name, { ...options, spacing_v: 0 });
   assert(invalid.isError && JSON.stringify(invalid.content).includes('spacing_v'), 'MCP accepted zero tile height.');
   assert.deepEqual(await bodies(), ['Body1']);

@@ -181,8 +181,8 @@ async function apply(parameters) {
     resolution = 1.1, keep_caps = true, independent_spacing = false, spacing_v = 8,
     offset_u = 0, offset_v = 0, rotation = 0,
   } = parameters;
-  const pick = body?.[0];
-  if (body?.length !== 1 || pick.type !== 'body' || typeof pick.name !== 'string' || !pick.name.trim()) {
+  const pick = Array.isArray(body) && body.length === 1 ? body[0] : null;
+  if (pick?.type !== 'body' || typeof pick.name !== 'string' || !pick.name.trim()) {
     throw new Error('Select exactly one body.');
   }
   const mapping = projections.get(projection);
