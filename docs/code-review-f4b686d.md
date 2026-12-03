@@ -14,7 +14,7 @@ Each batch can send 256 rays through `view.pick` with `all: true`. SolidCraft in
 
 In isolated 0.54.1 tests, 256 rays across one synthetic box returned 33,251 bytes. The same ray count across 13 boxes returned 434,779 bytes. A separate native plugin test on a 22 × 16 × 10 mm rounded box baked its top alone with 2,226 triangles. Adding 24 enclosing visible boxes made the request fail with `plugin limit exceeded: command result size`, with no change to the selected part.
 
-Prefer triangle-to-face ownership from SolidCraft, or a target-body ray query that returns compact hit data. Until that is available, split oversized batches without discarding the target’s hit and tell the user when isolating the body would resolve a limit failure.
+Prefer triangle-to-face ownership from SolidCraft, or a target-body ray query that returns compact hit data. On current hosts, choose smaller batches before issuing the queries. Once a reply exceeds the limit, SolidCraft records a failure for the entire invocation. The user can isolate the body and retry in a fresh invocation. [SolidCraft host error handling](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/crates/craft-plugin-wasm/src/native.rs#L410-L414) · [Invocation result check](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/crates/craft-plugin-wasm/src/native.rs#L1298-L1304)
 
 ### P3 · Host-command replies accumulate guest memory until the invocation ends
 
@@ -48,9 +48,9 @@ Validate the full set of IDs and their uniqueness before touching any asset path
 
 BumpMesh’s result is packed and checked for two oppositely wound faces per edge. An edge-closed mesh can still intersect itself. The plugin then commits that mesh with SolidCraft’s normal success status.
 
-On SolidCraft 0.54.1, a 10.25 × 10 × 5 mm synthetic U-shaped mesh used Twill, Planar YZ, 6 mm tiles, 0.25 mm relief, 0.75 mm resolution, and smooth caps. The slot removed X = 5–5.25 mm and Y = 4–10 mm through the full Z height. The source had 44 triangles and zero intersections. The bake reported success and had 4,686 triangles with zero bad edges, while BumpMesh’s diagnostic reported 524 intersecting triangle pairs. An independent cross-section measured −0.187 mm signed clearance between the slot walls, compared with +0.25 mm before baking. SolidCraft exported all 4,686 triangles to 3MF without a warning. The relief is 5% of the smallest overall dimension, so a warning based on the bounding box alone misses this case. [Pinned BumpMesh mesh diagnostics](https://github.com/CNCKitchen/stlTexturizer/blob/a2f8db6af96ecbec21e5861ccba673519f91b59e/js/meshValidation.js#L378)
+On SolidCraft 0.54.1, a 10.25 × 10 × 5 mm synthetic U-shaped mesh used Twill, Planar YZ, 6 mm tiles, 0.25 mm relief, 0.75 mm resolution, and smooth caps. The slot removed X = 5–5.25 mm and Y = 4–10 mm through the full Z height. The source had 44 triangles and zero intersections. The bake reported success and had 4,686 triangles with zero bad edges, while BumpMesh’s diagnostic reported 524 intersecting triangle pairs. An independent cross-section measured −0.187 mm signed clearance between the slot walls, compared with +0.25 mm before baking. In the CLI, `file.export_3mf` exported all 4,686 triangles and returned no warning. The relief is 5% of the smallest overall dimension, so a warning based on the bounding box alone misses this case. [Pinned BumpMesh mesh diagnostics](https://github.com/CNCKitchen/stlTexturizer/blob/a2f8db6af96ecbec21e5861ccba673519f91b59e/js/meshValidation.js#L378)
 
-Add a bounded intersection check before committing a bake, with a specific message to lower relief or change the coverage when surfaces cross. Use the narrow slot as a regression and test the check against the stock Wasm budget.
+Add a bounded intersection check before committing a bake, with a specific message to lower relief or change the coverage when surfaces cross. Report an interrupted or budget-limited check as inconclusive. Use the narrow slot as a regression and test both diagnosed and inconclusive results against the stock Wasm budget.
 
 ### P2 · The default Outline wrap stops on concave outlines that upstream can texture
 
@@ -76,7 +76,7 @@ Read from Git objects at the pinned revision or export those objects into a temp
 
 The minimum supported host drops `keep_caps` when the caller omits its visibility controller, `coverage`. The guest then defaults to whole-body coverage and keeps the caps smooth, even when the caller explicitly set `keep_caps: false`. Calls written before the coverage control was added can silently change geometry.
 
-The final ZIP ran on an actual 0.53.0 Windows CLI. On a 22 × 16 × 10 mm box with Brick, Planar XY, 0.5 mm relief, and 1.3 mm resolution, the Z bounds stayed at `[0, 10]` with `keep_caps: false`. Adding the otherwise default `coverage: "whole-body"` produced approximately `[-0.46127, 10.46127]`. Both calls produced cap relief on 0.54.1. [SolidCraft 0.53.0 conditional fields](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugins.md#conditional-fields)
+The final ZIP ran on the 0.53.0 Windows CLI through `plugin.run`. On a 22 × 16 × 10 mm box with Brick, Planar XY, 0.5 mm relief, and 1.3 mm resolution, the Z bounds stayed at `[0, 10]` with `keep_caps: false`. Adding the otherwise default `coverage: "whole-body"` produced approximately `[-0.46127, 10.46127]`. Both calls produced cap relief on 0.54.1. [SolidCraft 0.53.0 conditional fields](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugins.md#conditional-fields)
 
 Keep the field visible when the coverage controller is missing, or normalize the inputs before host filtering. Verify omission and an explicit whole-body value give identical geometry on the advertised minimum host.
 
