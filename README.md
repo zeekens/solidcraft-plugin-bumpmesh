@@ -24,13 +24,17 @@ On SolidCraft 0.54.1, open **Preferences → Plugins → Install from URL…**, 
 
 4. Turn on **Preview**, then click **Apply** or **Run** to bake. The bake checks for surface intersections before adding a feature. Hide the source body to inspect the result, then select the textured body for export.
 
-The texture picker shows a close-up of Brick and thumbnails for other presets. The yellow preview shows the connected side faces selected for the wrap.
+The example wraps **Brick 2** around a 14 × 11 × 6 mm rounded mesh with evenly tessellated sides. It uses **Outline wrap (Z)** and **Keep top and bottom smooth**, with a 10 × 8 mm tile, 0.17 mm relief height, and 0.80 mm mesh resolution. Search for `Brick` in the texture picker to see both brick presets.
 
-![SolidCraft texture picker and Brick preview on a rounded box](docs/images/solidcraft-texture-gallery.png)
+![SolidCraft texture picker filtered to Brick and Brick 2](docs/images/solidcraft-texture-gallery.png)
 
-After **Apply**, the relief wraps around the rounded corner and leaves the top cap smooth.
+The GIF shows texture selection, the quick preview, and a short orbit of the baked mesh.
 
-![Baked Brick relief around the rounded corner, with the original body hidden](docs/images/solidcraft-baked-wrap.png)
+![Selecting Brick 2, previewing the wrap, and applying it in SolidCraft](docs/images/solidcraft-brick-workflow.gif)
+
+After **Apply**, the brick courses continue around the corner and the top cap stays smooth.
+
+![Baked Brick 2 relief across both sides of a rounded corner with a smooth top cap](docs/images/solidcraft-baked-wrap.png)
 
 ## Use from a SolidCraft agent
 
@@ -39,12 +43,14 @@ The built-in Assistant and native MCP expose `solidcraft-bumpmesh.apply-bumpmesh
 ```json
 {
   "body": [{ "type": "body", "name": "Rounded box" }],
-  "texture": "brick",
+  "texture": "brick-2",
   "projection": "outline-wrap",
   "coverage": "whole-body",
-  "spacing": 8.5,
-  "depth": 0.7,
-  "resolution": 1.1,
+  "independent_spacing": true,
+  "spacing": 10,
+  "spacing_v": 8,
+  "depth": 0.17,
+  "resolution": 0.8,
   "keep_caps": true
 }
 ```
