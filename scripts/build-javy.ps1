@@ -60,46 +60,37 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -cne $sdkSha256)
     throw 'WASI SDK archive does not match the official 34.0 Windows x64 release.'
 }
 
-$sdk = Join-Path $tools $sdkName
-if (-not (Test-Path -LiteralPath $sdk)) {
-    $unpack = Join-Path $tools ([IO.Path]::GetRandomFileName())
-    $null = New-Item -ItemType Directory -Path $unpack
-    try {
-        & tar.exe -xzf $archive -C $unpack
-        if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the verified WASI SDK.' }
-        [IO.Directory]::Move((Join-Path $unpack $sdkName), $sdk)
-    } finally {
-        $staging = (Resolve-Path -LiteralPath $unpack).Path
-        if ((Split-Path -Parent $staging) -ne (Resolve-Path -LiteralPath $tools).Path) {
-            throw 'WASI SDK staging directory is outside the build tools directory.'
-        }
-        Remove-Item -LiteralPath $staging -Recurse -Force
-    }
-}
-$clang = Join-Path $sdk 'bin/clang.exe'
-$resource = & $clang --print-resource-dir
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $resource 'include/stddef.h'))) {
-    throw 'Could not locate the WASI Clang resource directory.'
-}
-
-& rustup toolchain install $rust --profile minimal --target wasm32-wasip1 --no-self-update | Out-Host
-if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the pinned Javy Rust toolchain.' }
-
-$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-# Keep local checkout and Cargo registry paths out of the compiled artifacts.
-$pathFlags = @("--remap-path-prefix=$source=/javy", "--remap-path-prefix=$cargoHome=/cargo")
-$environment = @{
-    WASI_SDK = $sdk
-    LIBCLANG_PATH = (Split-Path -Parent $clang)
-    BINDGEN_EXTRA_CLANG_ARGS_wasm32_wasip1 = "-resource-dir=`"$resource`""
-    RQUICKJS_SYS_NO_WASI_SDK = '0'
-    CARGO_TARGET_DIR = (Join-Path $source 'target')
-    CARGO_PROFILE_RELEASE_LTO = 'off'
-    CARGO_ENCODED_RUSTFLAGS = ((@('-C', 'target-feature=+simd128') + $pathFlags) -join [char]31)
-}
+$unpack = Join-Path $tools ([IO.Path]::GetRandomFileName())
+$null = New-Item -ItemType Directory -Path $unpack
 $previous = @{}
 Push-Location -LiteralPath $source
 try {
+    # Execute only a fresh extraction of the checksum-verified archive.
+    & tar.exe -xzf $archive -C $unpack
+    if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the verified WASI SDK.' }
+    $sdk = Join-Path $unpack $sdkName
+    $clang = Join-Path $sdk 'bin/clang.exe'
+    $resource = & $clang --print-resource-dir
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $resource 'include/stddef.h'))) {
+        throw 'Could not locate the WASI Clang resource directory.'
+    }
+
+    & rustup toolchain install $rust --profile minimal --target wasm32-wasip1 --no-self-update | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the pinned Javy Rust toolchain.' }
+
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    # Keep local paths out of the compiled artifacts.
+    $pathFlags = @("--remap-path-prefix=$source=/javy", "--remap-path-prefix=$cargoHome=/cargo")
+    $wasiFlags = @('-C', 'target-feature=+simd128', "--remap-path-prefix=$sdk=/wasi-sdk") + $pathFlags
+    $environment = @{
+        WASI_SDK = $sdk
+        LIBCLANG_PATH = (Split-Path -Parent $clang)
+        BINDGEN_EXTRA_CLANG_ARGS_wasm32_wasip1 = "-resource-dir=`"$resource`""
+        RQUICKJS_SYS_NO_WASI_SDK = '0'
+        CARGO_TARGET_DIR = (Join-Path $source 'target')
+        CARGO_PROFILE_RELEASE_LTO = 'off'
+        CARGO_ENCODED_RUSTFLAGS = ($wasiFlags -join [char]31)
+    }
     foreach ($key in $environment.Keys) {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
         [Environment]::SetEnvironmentVariable($key, $environment[$key], 'Process')
@@ -114,6 +105,11 @@ try {
         [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process')
     }
     Pop-Location
+    $staging = (Resolve-Path -LiteralPath $unpack).Path
+    if ((Split-Path -Parent $staging) -ne (Resolve-Path -LiteralPath $tools).Path) {
+        throw 'WASI SDK staging directory is outside the build tools directory.'
+    }
+    Remove-Item -LiteralPath $staging -Recurse -Force
 }
 
 (Resolve-Path -LiteralPath (Join-Path $source 'target/x86_64-pc-windows-msvc/release/javy.exe')).Path
