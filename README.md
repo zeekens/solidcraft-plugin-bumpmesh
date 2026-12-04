@@ -53,7 +53,7 @@ For `selected-surfaces` or `connected-fill`, set `coverage` and pass `include_fa
 
 ## Build and test on Windows
 
-Install Node.js, Rust through `rustup`, and the SolidCraft CLI. Download the official Windows x64 builds of Javy 9.1.0 and `wasm-tools` 1.263.0. The build verifies those executable hashes. [Javy 9.1.0](https://github.com/bytecodealliance/javy/releases/tag/v9.1.0) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
+Install Git, Node.js, Rust through `rustup`, and Visual Studio Build Tools with **Desktop development with C++**. Use the SolidCraft CLI for the tests and download `wasm-tools` 1.263.0 for Windows x64. The first build compiles Javy from pinned source with a checksum-verified WASI SDK. [Javy source](https://github.com/bytecodealliance/javy/tree/702f93bdcf6bfd3b6b9b47866889eb7a73d6bfd2) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
 
 ```powershell
 npm ci --prefix engine --ignore-scripts
@@ -61,7 +61,7 @@ npm ci --prefix engine --ignore-scripts
 & .\scripts\test-windows.ps1
 ```
 
-If the tools are outside `PATH`, pass `-JavyPath` or `-WasmToolsPath` to the build and `-SolidCraftCliPath` to the Windows tests.
+If the tools are outside `PATH`, pass `-WasmToolsPath` to the build and `-SolidCraftCliPath` to the tests. The build also accepts a clean checkout at the pinned revision through `-JavySourcePath` and a previously downloaded WASI SDK archive through `-WasiSdkArchive`.
 
 ## License and credits
 

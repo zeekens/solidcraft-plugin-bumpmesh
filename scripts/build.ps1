@@ -2,7 +2,8 @@
 param(
     [string] $WasmToolsPath = 'wasm-tools',
     [string] $NodePath = 'node',
-    [string] $JavyPath = 'javy'
+    [string] $JavySourcePath,
+    [string] $WasiSdkArchive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,13 +12,8 @@ Set-StrictMode -Version Latest
 $repo = Split-Path -Parent $PSScriptRoot
 $wasmTools = (Get-Command -Name $WasmToolsPath -CommandType Application -ErrorAction Stop).Source
 $node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$javy = (Get-Command -Name $JavyPath -CommandType Application -ErrorAction Stop).Source
 $rustc = (Get-Command -Name rustc -CommandType Application -ErrorAction Stop).Source
-# Windows x64 executable hashes extracted from the upstream archives after
-# checking the publishers' SHA-256 digests on their release assets.
-if ((Get-FileHash -LiteralPath $javy -Algorithm SHA256).Hash -ne '4B298B147BA2D8656AF174E266CA8F9DE1A4D963795A95F4CE82F685B34D3C73') {
-    throw 'Javy executable does not match the official 9.1.0 Windows x64 release.'
-}
+# Windows x64 executable hash from the upstream release archive.
 if ((Get-FileHash -LiteralPath $wasmTools -Algorithm SHA256).Hash -ne '3BE416990124225FB4B683C8ADD1D910EA5BCCB67DE0963DAB13A5599B685829') {
     throw 'wasm-tools executable does not match the official 1.263.0 Windows x64 release.'
 }
@@ -31,6 +27,7 @@ if ($manifest.id -ne 'solidcraft-bumpmesh' -or $manifest.runtime.module -ne 'sol
 if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)*$') {
     throw 'The source manifest must have a version suitable for the archive name.'
 }
+$javy = & (Join-Path $PSScriptRoot 'build-javy.ps1') -SourcePath $JavySourcePath -WasiSdkArchive $WasiSdkArchive
 
 $engineJs = Join-Path $target 'bumpmesh-engine.js'
 $engineWasm = Join-Path $target 'bumpmesh-engine.wasm'

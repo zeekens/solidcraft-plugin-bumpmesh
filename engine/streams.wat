@@ -149,6 +149,10 @@
   (func (export "clock_time_get") (param i32 i64) (param $time i32) (result i32)
     (i64.store (local.get $time) (i64.const 0))
     (i32.const 0))
+  ;; The runtime has no source of entropy and no preopened directories.
+  (func (export "random_get") (param i32 i32) (result i32) (i32.const 52))
+  (func (export "fd_prestat_get") (param i32 i32) (result i32) (i32.const 8))
+  (func (export "fd_prestat_dir_name") (param i32 i32 i32) (result i32) (i32.const 8))
   (func (export "fd_close") (param $fd i32) (result i32)
     (if (result i32) (i32.le_u (local.get $fd) (i32.const 2)) (then (i32.const 0)) (else (i32.const 8))))
   (func (export "fd_seek") (param i32 i64 i32 i32) (result i32) (i32.const 70))
