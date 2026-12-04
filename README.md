@@ -1,53 +1,59 @@
 # BumpMesh Surface Texturing for SolidCraft
 
-**BumpMesh Texture** runs the original BumpMesh mesh pipeline inside SolidCraft’s WebAssembly sandbox. It previews on a selected solid and bakes a separate mesh body in the same design. SolidCraft handles STL and 3MF export. The experiment targets SolidCraft 0.53.0 on Windows x64.
+Add physical surface relief to a solid or a closed mesh. The plugin runs BumpMesh locally inside SolidCraft, previews the result, and bakes a separate mesh for STL or 3MF export. It includes 101 texture presets with thumbnails.
 
-## Use in SolidCraft
+**Windows x64** · Requires SolidCraft 0.53.0 or newer. The Windows regression suite covers 0.53.0 and 0.54.1.
 
-Install `target/solidcraft-bumpmesh-0.6.0-surfaces.3.zip` from **Preferences → Plugins**. Select a closed top-level body and choose **Model → Plugins → BumpMesh Texture**. The texture picker shows pictures for all 101 presets from the pinned BumpMesh gallery, including Brick, Carbon Fiber, Twill and Roof Tiles. Set projection, relief height and mesh resolution. Preview uses a coarser mesh. **Run** bakes the selected settings and checks the mesh for crossing surfaces and coplanar overlaps before adding a feature.
+## Install
 
-Tile width sets both dimensions by default. Enable **Independent tile height** to set U and V separately. Offsets are measured in tile repeats before rotation, so `0.25` shifts by a quarter of a tile. Outline wrap fits a whole number of tiles around the body. Offsets shift the pattern at the join and rotations in multiples of 90° keep the join continuous.
+Open **Preferences → Plugins → Install plugin…** and select the plugin ZIP. The build below creates `target/solidcraft-bumpmesh-<version>.zip`. SolidCraft 0.54.1 also supports **Install from URL…** for a GitHub repository with a stable plugin release. [SolidCraft installation guide](https://github.com/tangency-labs/solidcraft/blob/v0.54.1/docs/plugins.md#installing)
 
-If Outline wrap cannot follow a concave outline, the dialog reports the reason and suggests **Cylindrical**. With narrow slots, lower relief or change the coverage if displaced surfaces cross. A check that runs out of its work budget also leaves the bake unapplied.
+## Texture a body
 
-**Texture coverage** controls where relief is applied. Every coverage mode uses the projection set in the dialog.
+1. Select one visible, closed body at the design root. Move an imported STL or 3MF body to the root if it opens inside a component.
+2. Open **Model → BumpMesh Texture**. Choose a preset, projection, tile size, and relief. **Outline wrap (Z)** follows rounded corners. Use **Cylindrical** if the outline cannot be wrapped.
+3. Set **Texture coverage** to control which surfaces receive relief.
 
-- **Whole body** covers the body. **Keep top and bottom smooth** applies the existing cap angle mask.
-- **Selected surfaces** covers the CAD faces you click in **Surfaces to texture**, including individual fillets, tops and bottoms.
-- **Connected fill** starts from a point you click in **Surfaces to texture**. It follows shared triangle edges up to **Maximum fill angle**. The default 20° can follow a smoothly tessellated fillet while stopping at a sharp edge. Use it for imported STL and 3MF meshes, where SolidCraft supplies one viewport face pick per mesh body. Import 3MF bodies at the root before opening the plugin.
+   | Coverage | Use it to |
+   | --- | --- |
+   | **Whole body** | Texture the body. Turn on **Keep top and bottom smooth** to skip the caps. |
+   | **Selected surfaces** | Texture the CAD faces you click, including fillets. |
+   | **Connected fill** | Start at a point on a solid or imported mesh. Fill crosses shared edges up to **Maximum fill angle**, which defaults to 20°. |
 
-**Exclude faces** keeps picked CAD faces smooth and stops a connected fill from crossing those faces. Preview shows the resulting coverage before baking. Exact face masks and connected fill check a supplied point against its face index. If a crowded assembly exceeds the face-matching limits, hide unrelated bodies and run again.
+   **Exclude faces** keeps picked CAD faces smooth and stops a connected fill from crossing them.
+
+4. Turn on **Preview**, then click **Apply** or **Run** to bake. The bake checks for surface intersections before adding a feature. Hide the source body to inspect the result, then select the textured body for export.
+
+The texture picker shows a close-up of Brick and thumbnails for other presets. The yellow preview shows the connected side faces selected for the wrap.
+
+![SolidCraft texture picker and Brick preview on a rounded box](docs/images/solidcraft-texture-gallery.png)
+
+After **Apply**, the relief wraps around the rounded corner and leaves the top cap smooth.
+
+![Baked Brick relief around the rounded corner, with the original body hidden](docs/images/solidcraft-baked-wrap.png)
 
 ## Use from a SolidCraft agent
 
-With the plugin installed and enabled, SolidCraft exposes `solidcraft-bumpmesh.apply-bumpmesh` to the built-in Assistant and through its native MCP tool list. The tool takes the same parameters as the form and bakes a separate mesh as one undoable operation. SolidCraft’s built-in Assistant asks for approval before running a plugin tool. [SolidCraft plugin tool documentation](https://github.com/tangency-labs/solidcraft/blob/v0.53.0/docs/plugins.md#plugins-as-tools-for-agents)
-
-Example arguments for an Outline wrap on a body named `Body1`.
+The built-in Assistant and native MCP expose `solidcraft-bumpmesh.apply-bumpmesh` when the plugin is installed and enabled. A bake is one undoable operation. [SolidCraft plugin tool documentation](https://github.com/tangency-labs/solidcraft/blob/v0.54.1/docs/plugins.md#plugins-as-tools-for-agents)
 
 ```json
 {
-  "body": [{ "type": "body", "name": "Body1" }],
+  "body": [{ "type": "body", "name": "Rounded box" }],
   "texture": "brick",
   "projection": "outline-wrap",
-  "spacing": 9.5,
-  "independent_spacing": true,
-  "spacing_v": 5.75,
-  "offset_u": 0.25,
-  "offset_v": -0.125,
-  "rotation": 90,
+  "coverage": "whole-body",
+  "spacing": 8.5,
   "depth": 0.7,
   "resolution": 1.1,
   "keep_caps": true
 }
 ```
 
-Set `coverage` to `selected-surfaces` or `connected-fill` and provide `include_faces`. Each reference contains `type: "face"`, the exact `body` name and a zero-based `index` from `model.faces`. For connected fill also supply a `point` on the intended region, for example use the position and face index returned by `view.pick`. Set `fill_angle` in degrees to override 20°. Use the same face reference shape in `exclude_faces` to keep CAD faces smooth.
+For `selected-surfaces` or `connected-fill`, set `coverage` and pass `include_faces`. Each reference uses `type: "face"`, the exact `body` name, and a zero-based `index` from `model.faces`. Connected fill also requires a `point` on the intended region. `view.pick` returns both values. Use `exclude_faces` for CAD faces to keep smooth.
 
 ## Build and test on Windows
 
-Install Node.js, Rust through `rustup`, and SolidCraft 0.53.0 or later with its CLI. Download the official Windows x64 binaries for Javy 9.1.0 and `wasm-tools` 1.263.0. The build verifies those executable hashes before launching the tools and checks the finished component’s import allowlist. Use a clean, unprivileged workspace for release builds. [Javy 9.1.0](https://github.com/bytecodealliance/javy/releases/tag/v9.1.0) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
-
-Run the following from the repository root.
+Install Node.js, Rust through `rustup`, and the SolidCraft CLI. Download the official Windows x64 builds of Javy 9.1.0 and `wasm-tools` 1.263.0. The build verifies those executable hashes. [Javy 9.1.0](https://github.com/bytecodealliance/javy/releases/tag/v9.1.0) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
 
 ```powershell
 npm ci --prefix engine --ignore-scripts
@@ -55,12 +61,8 @@ npm ci --prefix engine --ignore-scripts
 & .\scripts\test-windows.ps1
 ```
 
-Use `-NodePath`, `-JavyPath`, `-WasmToolsPath`, and `-SolidCraftCliPath` for tools outside `PATH`. The installed plugin needs only SolidCraft. The build links the bundled BumpMesh JavaScript, the Rust mesh validator, and the SolidCraft command adapter into one WebAssembly component under `target`.
+If the tools are outside `PATH`, pass `-JavyPath` or `-WasmToolsPath` to the build and `-SolidCraftCliPath` to the Windows tests.
 
-The Windows harness checks all eight projections, placement with the upstream Brick texture, face exclusion and native MCP discovery, baking and undo. The MCP regression also verifies that both selection modes can texture a top face while keeping the walls and bottom smooth, and rejects missing picks and out-of-date fill points. On the rounded box the harness verifies that the source stays intact, relief reaches all four side walls and corners, the mesh is closed, Undo/Redo works, and the saved design still opens and exports STL and 3MF without the plugin. It also bakes the unmasked Roof Tiles box at 0.9 mm within the stock 35 billion-unit fuel allowance. SolidCraft 0.53 limits mesh transfers to 1 MiB per command call, and the plugin requests bounded fuel, memory, and runtime. Hide the source body in SolidCraft’s browser to inspect the texture by itself.
+## License and credits
 
-## Source and notices
-
-The BumpMesh JavaScript is pinned to [upstream a2f8db6](https://github.com/CNCKitchen/stlTexturizer/tree/a2f8db6af96ecbec21e5861ccba673519f91b59e) and is reused for refinement, regularization, UV projection, displacement, decimation, and repair. The plugin uses SolidCraft’s built-in form, viewport, and command sandbox. See [NOTICE.md](NOTICE.md) for the AGPL-3.0-only source, dependency versions and texture attribution. To refresh the vendored maps and preview images, run `node engine/import-textures.mjs <path-to-bumpmesh-checkout>` with Git and FFmpeg available. Normal builds use the checked-in assets.
-
-The earlier Rust outline prototype is available on `experiment/bumpmesh-outline-wrap`. [Development plan](docs/development-plan.md) · [Contributing](CONTRIBUTING.md)
+The plugin is AGPL-3.0-only and includes BumpMesh code by CNC Kitchen and contributors. See the notices for the pinned upstream revision, dependency licenses, and texture credits. [License](LICENSE) · [Notices](NOTICE.md) · [Contributing](CONTRIBUTING.md)
