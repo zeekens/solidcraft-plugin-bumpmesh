@@ -63,6 +63,10 @@ npm ci --prefix engine --ignore-scripts
 
 If the tools are outside `PATH`, pass `-WasmToolsPath` to the build and `-SolidCraftCliPath` to the tests. The build also accepts a clean checkout at the pinned revision through `-JavySourcePath` and a previously downloaded WASI SDK archive through `-WasiSdkArchive`.
 
+## Support the upstream projects
+
+If you’d like to donate or contribute, please do so through the original projects. [BumpMesh by CNC Kitchen](https://github.com/CNCKitchen/stlTexturizer) · [SolidCraft by Tangency Labs](https://github.com/tangency-labs/solidcraft)
+
 ## License and credits
 
 The plugin is AGPL-3.0-only and includes BumpMesh code by CNC Kitchen and contributors. See the notices for the pinned upstream revision, dependency licenses, and texture credits. [License](LICENSE) · [Notices](NOTICE.md) · [Contributing](CONTRIBUTING.md)
