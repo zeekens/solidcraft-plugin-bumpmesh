@@ -6,7 +6,7 @@ Add physical surface relief to a solid or a closed mesh. The plugin runs BumpMes
 
 ## Install
 
-Open **Preferences → Plugins → Install plugin…** and select the plugin ZIP. The build below creates `target/solidcraft-bumpmesh-<version>.zip`. SolidCraft 0.54.1 also supports **Install from URL…** for a GitHub repository with a stable plugin release. [SolidCraft installation guide](https://github.com/tangency-labs/solidcraft/blob/v0.54.1/docs/plugins.md#installing)
+On SolidCraft 0.54.1, open **Preferences → Plugins → Install from URL…**, paste `https://github.com/zeekens/solidcraft-plugin-bumpmesh`, and choose **Review package**. To install from disk, download the plugin ZIP and open **Preferences → Plugins → Install plugin…**. [Plugin releases](https://github.com/zeekens/solidcraft-plugin-bumpmesh/releases) · [SolidCraft installation guide](https://github.com/tangency-labs/solidcraft/blob/v0.54.1/docs/plugins.md#installing)
 
 ## Texture a body
 
