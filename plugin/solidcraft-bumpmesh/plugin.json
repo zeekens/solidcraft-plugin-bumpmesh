@@ -1,7 +1,7 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "BumpMesh Surface Texturing",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "min_host_version": "0.53.0",
   "description": "Apply physical surface relief to one closed top-level body. Texture the whole body, pick CAD faces, or fill connected surfaces from viewport picks. Bake a separate mesh while preserving the source body.",
   "capabilities": [
