@@ -110,7 +110,8 @@ try {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
         [Environment]::SetEnvironmentVariable($key, $environment[$key], 'Process')
     }
-    & cargo "+$rust" build --locked --release --target wasm32-wasip1 --package javy-plugin | Out-Host
+    # Javy's CLI build script reads plugin.wasm from the worktree's own target directory.
+    & cargo "+$rust" build --locked --release --target wasm32-wasip1 --package javy-plugin --target-dir (Join-Path $buildSource 'target') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the pinned Javy runtime.' }
     $env:CARGO_ENCODED_RUSTFLAGS = ((@('-C', 'target-feature=+crt-static') + $pathFlags) -join [char]31)
     & cargo "+$rust" build --locked --release --target x86_64-pc-windows-msvc --package javy-cli | Out-Host
