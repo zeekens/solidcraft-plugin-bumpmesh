@@ -61,10 +61,25 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -cne $sdkSha256)
 }
 
 $unpack = Join-Path $tools ([IO.Path]::GetRandomFileName())
+$buildSource = Join-Path $tools ([IO.Path]::GetRandomFileName())
+$target = Join-Path $tools 'javy-target'
+$lockPatch = Join-Path $PSScriptRoot 'javy-serde-json.patch'
 $null = New-Item -ItemType Directory -Path $unpack
 $previous = @{}
-Push-Location -LiteralPath $source
+$worktreeReady = $false
+$locationChanged = $false
 try {
+    # Apply the dependency update in an isolated worktree so the source stays at
+    # the pinned upstream revision, including when a caller supplies a checkout.
+    & git --no-replace-objects -C $source -c core.autocrlf=false -c core.longpaths=true worktree add --detach $buildSource $revision | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage the pinned Javy checkout.' }
+    $worktreeReady = $true
+    & git -C $buildSource -c core.autocrlf=false apply --index $lockPatch
+    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the pinned Javy dependency update.' }
+
+    Push-Location -LiteralPath $buildSource
+    $locationChanged = $true
+
     # Execute only a fresh extraction of the checksum-verified archive.
     & tar.exe -xzf $archive -C $unpack
     if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the verified WASI SDK.' }
@@ -80,14 +95,14 @@ try {
 
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
     # Keep local paths out of the compiled artifacts.
-    $pathFlags = @("--remap-path-prefix=$source=/javy", "--remap-path-prefix=$cargoHome=/cargo")
+    $pathFlags = @("--remap-path-prefix=$buildSource=/javy", "--remap-path-prefix=$cargoHome=/cargo")
     $wasiFlags = @('-C', 'target-feature=+simd128', "--remap-path-prefix=$sdk=/wasi-sdk") + $pathFlags
     $environment = @{
         WASI_SDK = $sdk
         LIBCLANG_PATH = (Split-Path -Parent $clang)
         BINDGEN_EXTRA_CLANG_ARGS_wasm32_wasip1 = "-resource-dir=`"$resource`""
         RQUICKJS_SYS_NO_WASI_SDK = '0'
-        CARGO_TARGET_DIR = (Join-Path $source 'target')
+        CARGO_TARGET_DIR = $target
         CARGO_PROFILE_RELEASE_LTO = 'off'
         CARGO_ENCODED_RUSTFLAGS = ($wasiFlags -join [char]31)
     }
@@ -95,7 +110,8 @@ try {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
         [Environment]::SetEnvironmentVariable($key, $environment[$key], 'Process')
     }
-    & cargo "+$rust" build --locked --release --target wasm32-wasip1 --package javy-plugin | Out-Host
+    # Javy's CLI build script reads plugin.wasm from the worktree's own target directory.
+    & cargo "+$rust" build --locked --release --target wasm32-wasip1 --package javy-plugin --target-dir (Join-Path $buildSource 'target') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the pinned Javy runtime.' }
     $env:CARGO_ENCODED_RUSTFLAGS = ((@('-C', 'target-feature=+crt-static') + $pathFlags) -join [char]31)
     & cargo "+$rust" build --locked --release --target x86_64-pc-windows-msvc --package javy-cli | Out-Host
@@ -104,7 +120,11 @@ try {
     foreach ($key in $previous.Keys) {
         [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process')
     }
-    Pop-Location
+    if ($locationChanged) { Pop-Location }
+    if ($worktreeReady) {
+        & git -C $source worktree remove --force $buildSource | Out-Host
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove temporary Javy worktree $buildSource" }
+    }
     $staging = (Resolve-Path -LiteralPath $unpack).Path
     if ((Split-Path -Parent $staging) -ne (Resolve-Path -LiteralPath $tools).Path) {
         throw 'WASI SDK staging directory is outside the build tools directory.'
@@ -112,4 +132,4 @@ try {
     Remove-Item -LiteralPath $staging -Recurse -Force
 }
 
-(Resolve-Path -LiteralPath (Join-Path $source 'target/x86_64-pc-windows-msvc/release/javy.exe')).Path
+(Resolve-Path -LiteralPath (Join-Path $target 'x86_64-pc-windows-msvc/release/javy.exe')).Path
