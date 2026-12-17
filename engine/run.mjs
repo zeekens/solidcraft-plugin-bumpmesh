@@ -33,7 +33,7 @@ function boundsOf(positions) {
   };
 }
 
-function packMesh(soup) {
+function packMesh(soup, cornerIds) {
   if (soup.length < 36 || soup.length % 9 || soup.length / 9 > maxTriangles) {
     throw new Error('The result exceeds the SolidCraft triangle budget. Use a coarser mesh resolution.');
   }
@@ -41,9 +41,20 @@ function packMesh(soup) {
   const positions = [];
   const triangles = new Array(soup.length / 3);
   const vertices = new Map();
+  // Repeated corners normally have identical coordinates. Treat the original
+  // ID as a hint only: displacement may split a vertex or weld different IDs.
+  const cached = cornerIds && new Uint16Array(maxVertices);
   let vertexCount = 0;
   for (let i = 0, corner = 0; i < soup.length; i += 3, corner++) {
     const x = soup[i], y = soup[i + 1], z = soup[i + 2];
+    if (cached) {
+      const previous = cached[cornerIds[corner]] - 1;
+      if (previous >= 0 && positions[3 * previous] === x &&
+          positions[3 * previous + 1] === y && positions[3 * previous + 2] === z) {
+        triangles[corner] = previous;
+        continue;
+      }
+    }
     // The engine supplies Float32 positions, so a finite triple has a finite JS sum.
     if (!Number.isFinite(x + y + z)) throw new Error('BumpMesh produced a non-finite vertex.');
     const qx = Math.round(x * 1e6), qy = Math.round(y * 1e6), qz = Math.round(z * 1e6);
@@ -59,13 +70,14 @@ function packMesh(soup) {
       vertices.set(key, vertex);
       positions.push(x, y, z);
     }
+    if (cached) cached[cornerIds[corner]] = vertex + 1;
     triangles[corner] = vertex;
   }
   return { positions, triangles };
 }
 
 async function texture(request) {
-  const { mesh, options, faceWeights } = request;
+  const { mesh, sourceTriangles, options, faceWeights } = request;
   const { width, height, pixels } = presets[options.texture];
   // BumpMesh samples only the red channel. Decode the chosen map once per run.
   const data = new Uint8Array(4 * pixels.length);
@@ -115,7 +127,7 @@ async function texture(request) {
   if (faceWeights && options.coverage !== 'whole-body') {
     const needles = collapseNeedleEdges(positions, options.resolution);
     const input = needles ? remapPipelineInput({ faceWeights }, needles.positions, needles.keep) : { positions, faceWeights };
-    const packed = packMesh(input.positions);
+    const packed = packMesh(input.positions, needles ? null : sourceTriangles);
     assertClosed(packed.positions.length / 3, packed.triangles);
     const refined = refineMask(packed, input.faceWeights, options.resolution, maxVertices, maxTriangles);
     const geometry = new THREE.BufferGeometry();
@@ -129,7 +141,7 @@ async function texture(request) {
     if (!output.some((value, i) => value !== refined.positions[i])) {
       throw new Error('No relief on the selected surfaces. Try a finer resolution or a larger region.');
     }
-    return { ...packMesh(output), origin, limited: refined.limited };
+    return { ...packMesh(output, packed.triangles), origin, limited: refined.limited };
   }
   const result = await runExportPipeline({
     bounds, positions, faceWeights, mode: 'export', imageData: { data }, imgWidth: width, imgHeight: height,
@@ -307,7 +319,7 @@ async function apply(parameters) {
     ? buildFaceMask(source, mask, faceQuery(before.bodies)) : null;
   const mesh = depth === 0
     ? { positions: source.positions.flat(), triangles: sourceTriangles }
-    : await texture({ mesh: source, options, faceWeights });
+    : await texture({ mesh: source, sourceTriangles, options, faceWeights });
   const vertexCount = mesh.positions.length / 3;
   if (depth !== 0) assertClosed(vertexCount, mesh.triangles);
   if (!preview) assertNoIntersections(mesh.positions, mesh.triangles);
