@@ -349,6 +349,33 @@ try {
     if (-not ($sample[1].positions | Where-Object { $_[0] -lt -0.06 })) {
         throw 'Face exclusion suppressed the opposite wall too.'
     }
+    # A legitimate viewport point can sit inside the analytic cylinder by
+    # more than the plugin's 0.05 mm source chord. Keep this synthetic so a
+    # regression in either pick validation or fuel accounting is reproducible.
+    $cylinder = @{ command = 'solid.cylinder'; params = @{ radius = 25; height = 70 } }
+    $surface = Invoke-DesignScript -Name 'cylinder-faces' -Steps @(
+        $cylinder, @{ command = 'model.faces'; params = @{ body = 'Body1' } }
+    )
+    $side = $surface[1].faces | Where-Object { $_.surface_type -eq 'cylinder' } | Select-Object -First 1
+    if ($null -eq $side) { throw 'Missing cylindrical face.' }
+    $apply.params.params = @{
+        body = @(@{ type = 'body'; name = 'Body1' })
+        coverage = 'selected-surfaces'
+        include_faces = @(@{ type = 'face'; body = 'Body1'; index = $side.index; point = @(0, -24.91, 35) })
+        texture = 'basket'; projection = 'box'; spacing = 3; depth = 0.25; resolution = 1.1
+    }
+    $dense = Invoke-DesignScript -Name 'dense-cylinder' -Steps @($cylinder, $apply, $texturedMesh)
+    Assert-ClosedMesh -Mesh $dense[2]
+    if ($dense[1].result.triangles -gt 16384 -or $dense[1].result.vertices -gt 8192 -or
+        $dense[1].result.resolution_limited -ne $true) {
+        throw 'Dense refinement did not report the mesh budget correctly.'
+    }
+    if (-not ($dense[2].positions | Where-Object { $_[0] -gt 25.05 -and $_[2] -gt 5 -and $_[2] -lt 65 }) -or
+        ($dense[2].positions | Where-Object { $_[2] -lt -0.00001 -or $_[2] -gt 70.00001 })) {
+        throw 'Cylindrical relief was lost or crossed a cap.'
+    }
+    Write-Host 'Verified a curved viewport pick and a dense masked bake under the standard fuel limit.'
+
     # Install only after the save/reopen check has exercised the empty plugin folder.
     $mcpArchive = Join-Path $runDirectory 'mcp-plugin.zip'
     Compress-Archive -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module), (Join-Path $package 'previews') -DestinationPath $mcpArchive

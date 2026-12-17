@@ -2,7 +2,7 @@
 
 Add physical surface relief to a solid or a closed mesh. The plugin runs BumpMesh locally inside SolidCraft, previews the result, and bakes a separate mesh for STL or 3MF export. It includes 101 texture presets with thumbnails.
 
-**Windows x64** · Requires SolidCraft 0.53.0 or newer. The Windows regression suite covers 0.53.0 and 0.54.1.
+**Windows x64** · Requires SolidCraft 0.53.0 or newer. Version 0.7.0 embeds BumpMesh 1.5.5 and was tested with SolidCraft 0.67.0.
 
 ## Install
 
@@ -23,6 +23,8 @@ On SolidCraft 0.54.1, open **Preferences → Plugins → Install from URL…**, 
    **Exclude faces** keeps picked CAD faces smooth and stops a connected fill from crossing them.
 
 4. Turn on **Preview**, then click **Apply** or **Run** to bake. The bake checks for surface intersections before adding a feature. Hide the source body to inspect the result, then select the textured body for export.
+
+**Mesh resolution** sets a target spacing. Preview uses at least 1.6 mm. For **Selected surfaces** and **Connected fill**, the plugin refines the largest selected patches first. A bake can reach 8,192 vertices or 16,384 triangles before reaching the target everywhere. The timeline feature then says **mesh limit reached**. To concentrate detail, select fewer surfaces. To make a pattern easier to see on a coarse mesh, increase its tile size.
 
 The example wraps **Brick 2** around a 14 × 11 × 6 mm rounded mesh with evenly tessellated sides. It uses **Outline wrap (Z)** and **Keep top and bottom smooth**, with a 10 × 8 mm tile, 0.17 mm relief height, and 0.80 mm mesh resolution. Search for `Brick` in the texture picker to see both brick presets.
 
@@ -56,6 +58,8 @@ The built-in Assistant and native MCP expose `solidcraft-bumpmesh.apply-bumpmesh
 ```
 
 For `selected-surfaces` or `connected-fill`, set `coverage` and pass `include_faces`. Each reference uses `type: "face"`, the exact `body` name, and a zero-based `index` from `model.faces`. Connected fill also requires a `point` on the intended region. `view.pick` returns both values. Use `exclude_faces` for CAD faces to keep smooth.
+
+Check the result for `resolution_limited: true` when the selected region fills the mesh budget. The body name stays unchanged by this warning.
 
 ## Build and test on Windows
 
