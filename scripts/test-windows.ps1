@@ -380,6 +380,8 @@ try {
     $mcpArchive = Join-Path $runDirectory 'mcp-plugin.zip'
     Compress-Archive -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module), (Join-Path $package 'previews') -DestinationPath $mcpArchive
     $node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    & $node (Join-Path $PSScriptRoot 'test-refine.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'The masked subdivision regression failed.' }
     & $node (Join-Path $PSScriptRoot 'test-native-tool.mjs') $solidCraft $emptyPlugins $sourceDesign $manifest.version $mcpArchive
     if ($LASTEXITCODE -ne 0) { throw 'The SolidCraft MCP plugin regression failed.' }
 

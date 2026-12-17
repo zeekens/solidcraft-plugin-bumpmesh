@@ -24,7 +24,7 @@ On SolidCraft 0.54.1, open **Preferences → Plugins → Install from URL…**, 
 
 4. Turn on **Preview**, then click **Apply** or **Run** to bake. The bake checks for surface intersections before adding a feature. Hide the source body to inspect the result, then select the textured body for export.
 
-**Mesh resolution** sets a target spacing. Preview uses at least 1.6 mm. For **Selected surfaces** and **Connected fill**, the plugin refines the largest selected patches first. A bake can reach 8,192 vertices or 16,384 triangles before reaching the target everywhere. The timeline feature then says **mesh limit reached**. To concentrate detail, select fewer surfaces. To make a pattern easier to see on a coarse mesh, increase its tile size.
+**Mesh resolution** sets a target spacing. Preview uses at least 1.6 mm. For **Selected surfaces** and **Connected fill**, the plugin splits the longest selected edges first. A bake can reach 8,192 vertices or 16,384 triangles before reaching the target everywhere. The timeline feature then says **mesh limit reached**. To concentrate detail, select fewer surfaces. To make a pattern easier to see on a coarse mesh, increase its tile size.
 
 The example wraps **Brick 2** around a 14 × 11 × 6 mm rounded mesh with evenly tessellated sides. It uses **Outline wrap (Z)** and **Keep top and bottom smooth**, with a 10 × 8 mm tile, 0.17 mm relief height, and 0.80 mm mesh resolution. Search for `Brick` in the texture picker to see both brick presets.
 
