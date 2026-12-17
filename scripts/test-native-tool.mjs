@@ -158,12 +158,18 @@ try {
   const missingSurface = await call(name, selected);
   assert(missingSurface.isError && /include_faces|surface/i.test(JSON.stringify(missingSurface.content)));
   const fill = { ...selected, coverage: 'connected-fill', include_faces: [topPick] };
-  const invalidSeed = await call(name, { ...fill, include_faces: [{ ...topPick, point: [1000, 1000, 1000] }] });
-  assert(invalidSeed.isError && /fill point/i.test(JSON.stringify(invalidSeed.content)));
-  const mismatchedSeed = await call(name, { ...fill, exclude_faces: [], include_faces: [{ ...topPick, point: wall.point }] });
-  assert(mismatchedSeed.isError && /fill point does not match the selected face/i.test(JSON.stringify(mismatchedSeed.content)),
-    'Connected fill accepted a point from a different face.');
   const inconsistent = { ...topPick, point: wall.point };
+  for (const exclude_faces of [[], options.exclude_faces]) {
+    const outside = { ...topPick, point: [1000, 1000, 1000] };
+    const invalidSeed = await call(name, { ...fill, exclude_faces, include_faces: [outside] });
+    assert(invalidSeed.isError && /fill point no longer lies on the selected body/i.test(JSON.stringify(invalidSeed.content)),
+      'Connected fill did not identify an off-body point.');
+    for (const seed of [inconsistent, { ...topPick, index: missingFace.index }]) {
+      const reply = await call(name, { ...fill, exclude_faces, include_faces: [seed] });
+      assert(reply.isError && /fill point does not match the selected face/i.test(JSON.stringify(reply.content)),
+        'Connected fill did not identify a mismatched point on the body.');
+    }
+  }
   for (const invalidMask of [
     { ...selected, include_faces: [inconsistent] },
     { ...options, exclude_faces: [inconsistent] },

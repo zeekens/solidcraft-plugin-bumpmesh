@@ -146,11 +146,7 @@ function pickError(pick, message, exact) {
 
 const mismatch = 'The fill point does not match the selected face. Pick the surface again.';
 
-function nearestTriangle(pick, { positions, triangles }, frames, indices, tolerance, alternatives) {
-  const { point } = pick;
-  if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
-    throw pickError(pick, 'Pick a point inside each surface to fill.', !frames);
-  }
+function nearestTriangle(point, { positions, triangles }, frames, indices, tolerance, alternatives) {
   const limit = tolerance ** 2;
   let nearest;
   const count = indices ? indices.length : triangles.length;
@@ -169,15 +165,29 @@ function nearestTriangle(pick, { positions, triangles }, frames, indices, tolera
       if (!nearest || distance < nearest.distance) nearest = { index, distance, normal };
     }
   }
-  if (!nearest) throw pickError(pick, 'The fill point no longer lies on the selected body. Pick the surface again.', !frames);
   return nearest;
+}
+
+function locatePick(pick, mesh, frames, indices, tolerance) {
+  const { point } = pick;
+  if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
+    throw pickError(pick, 'Pick a point inside each surface to fill.', !frames);
+  }
+  const nearest = nearestTriangle(point, mesh, frames, indices, tolerance);
+  if (nearest) return nearest;
+  // With exclusions, fill searches only the requested CAD face. On a miss,
+  // distinguish a stale face reference from a point outside the entire body.
+  if (frames && indices && nearestTriangle(point, mesh, frames, null, tolerance)) {
+    throw new Error(mismatch);
+  }
+  throw pickError(pick, 'The fill point no longer lies on the selected body. Pick the surface again.', !frames);
 }
 
 function findMatchingNeighbor(pick, mesh, frames, query, tolerance) {
   // CAD chords can lie behind a nearer neighboring triangle on a thin part.
   // Only collect the full candidate list for one ambiguous seed at a time.
   const candidates = [];
-  nearestTriangle(pick, mesh, frames, null, tolerance, candidates);
+  nearestTriangle(pick.point, mesh, frames, null, tolerance, candidates);
   candidates.sort((a, b) => a.distance - b.distance);
   const triangleBatch = batchSize(query, 2);
   for (let start = 1; start < candidates.length; start += triangleBatch) {
@@ -202,7 +212,7 @@ function validatePoints(picks, mesh, frames, ownership, query, tolerance) {
   const pointBatch = batchSize(query, raysPerPoint);
   for (let start = 0; start < picks.length; start += pointBatch) {
     const batch = picks.slice(start, start + pointBatch);
-    const nearest = batch.map(pick => nearestTriangle(pick, mesh, frames, byFace.get(pick.index), tolerance));
+    const nearest = batch.map(pick => locatePick(pick, mesh, frames, byFace.get(pick.index), tolerance));
     // Connected fill without exclusions has no full CAD ownership map.
     const faces = ownership ? null : faceHits(nearest.map(({ index }) => frames[index]), mesh.body, query);
     const rays = [];
