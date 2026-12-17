@@ -197,17 +197,25 @@ try {
   const bottomPanel = panelFaces.find(face => face.plane_normal?.[2] < -0.99);
   const panelOptions = { ...selected, body: [{ type: 'body', name: panel }], exclude_faces: [], depth: 0.01, spacing: 2 };
   const wrongCap = { type: 'face', body: panel, index: topPanel.index, point: bottomPanel.point };
+  const rightCap = { ...wrongCap, point: topPanel.point };
+  // The last pick must be checked against its own rays, even across a
+  // batch boundary and when all the picks refer to the same face ID.
+  const staleLast = [...Array(66).fill(rightCap), wrongCap];
   const beforePanel = await bodies();
   for (const invalidMask of [
     { ...panelOptions, include_faces: [wrongCap] },
+    { ...panelOptions, include_faces: staleLast },
     { ...panelOptions, coverage: 'whole-body', exclude_faces: [wrongCap] },
   ]) {
     const reply = await call(name, invalidMask);
     assert(reply.isError && /pick point does not match the selected CAD face/i.test(JSON.stringify(reply.content)),
       'An exact CAD mask accepted a point from the opposite thin cap.');
   }
+  const staleFill = await call(name, { ...panelOptions, coverage: 'connected-fill', include_faces: staleLast });
+  assert(staleFill.isError && /fill point does not match the selected face/i.test(JSON.stringify(staleFill.content)),
+    'Connected fill accepted a later point on the wrong side of a thin wall.');
   assert.deepEqual(await bodies(), beforePanel);
-  const thinMesh = await compareMesh({ ...panelOptions, include_faces: [{ ...wrongCap, point: topPanel.point }] });
+  const thinMesh = await compareMesh({ ...panelOptions, include_faces: [rightCap] });
   assert(thinMesh.positions.some(([, , z]) => z > 0.043), 'BumpMesh rejected or lost a valid thin cap pick.');
 
   const slot = narrowSlot();

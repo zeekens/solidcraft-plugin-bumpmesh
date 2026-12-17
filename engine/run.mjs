@@ -215,7 +215,7 @@ function faceQuery(bodies) {
     body.visible ? bytes + 768 + 12 * body.name.length : bytes, 0);
   const batchSize = Math.min(256, Math.floor(512 * 1024 / bytesPerRay));
   let calls = 0;
-  return rays => {
+  function pick(rays) {
     if (batchSize < 1 || calls + Math.ceil(rays.length / batchSize) > 248) {
       throw new Error('Too many visible bodies for CAD face matching. Hide other bodies and try again.');
     }
@@ -226,7 +226,8 @@ function faceQuery(bodies) {
       hits.push(...batch.hits);
     }
     return { hits };
-  };
+  }
+  return { maxRays: batchSize, pick };
 }
 
 const projections = new Map([

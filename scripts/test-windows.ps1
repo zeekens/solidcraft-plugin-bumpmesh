@@ -376,12 +376,30 @@ try {
     }
     Write-Host 'Verified a curved viewport pick and a dense masked bake under the standard fuel limit.'
 
+    # All 128 distinct seeds lie on the same connected cylindrical wall.
+    # Probing each point separately used to exceed the host call budget.
+    $apply.params.params.coverage = 'connected-fill'
+    $apply.params.params.fill_angle = 12
+    $apply.params.params.include_faces = @(foreach ($i in 0..127) {
+        $point = @((25 * [Math]::Cos(0.04 * $i)), (25 * [Math]::Sin(0.04 * $i)), (10 + 0.35 * $i))
+        @{ type = 'face'; body = 'Body1'; index = $side.index; point = $point }
+    })
+    $filled = Invoke-DesignScript -Name 'full-seed-list' -Steps @($cylinder, $apply, $texturedMesh)
+    foreach ($field in 'positions', 'triangles') {
+        $expected = ConvertTo-Json -InputObject $dense[2].$field -Depth 4 -Compress
+        $actual = ConvertTo-Json -InputObject $filled[2].$field -Depth 4 -Compress
+        if ($expected -cne $actual) { throw "Connected fill changed the cylinder $field." }
+    }
+    Write-Host 'Verified a full list of 128 fill points matches the single CAD face.'
+
     # Install only after the save/reopen check has exercised the empty plugin folder.
     $mcpArchive = Join-Path $runDirectory 'mcp-plugin.zip'
     Compress-Archive -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module), (Join-Path $package 'previews') -DestinationPath $mcpArchive
     $node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     & $node (Join-Path $PSScriptRoot 'test-refine.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'The masked subdivision regression failed.' }
+    & $node (Join-Path $PSScriptRoot 'test-face-mask.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'The CAD face selection regression failed.' }
     & $node (Join-Path $PSScriptRoot 'test-native-tool.mjs') $solidCraft $emptyPlugins $sourceDesign $manifest.version $mcpArchive
     if ($LASTEXITCODE -ne 0) { throw 'The SolidCraft MCP plugin regression failed.' }
 
