@@ -93,11 +93,26 @@ function distanceSquared(point, corners, normal) {
   return inside ? dot(sub(point, corners[0]), normal) ** 2 : closestEdge;
 }
 
-function exactPointMatches({ point, index }, normal, body, pickRays) {
+// SolidCraft's viewport ray can end on a display chord (body diagonal / 1000).
+// model.mesh uses a different, fixed tolerance. Allow the display error only
+// for the pick, never for assigning a triangle to a CAD face.
+function pickTolerance(positions) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const p of positions) {
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], p[i]);
+      max[i] = Math.max(max[i], p[i]);
+    }
+  }
+  const diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  return Math.max(hitTolerance, Math.min(0.25, 1.1 * diagonal / 1000));
+}
+
+function exactPointMatches({ point, index }, normal, body, pickRays, tolerance) {
   // The actual picked face can be closer than this face's tessellation,
   // particularly across a thin wall. Compare native hits at the pick point.
   const rays = [];
-  for (const offset of [1e-4, rayOffset]) {
+  for (const offset of [1e-4, Math.max(rayOffset, tolerance * 1.2)]) {
     for (const sign of [-1, 1]) {
       rays.push({ origin: point.map((value, axis) => value + sign * offset * normal[axis]), dir: normal.map(n => -sign * n) });
     }
@@ -112,25 +127,27 @@ function exactPointMatches({ point, index }, normal, body, pickRays) {
     }
   }
   // Equal-distance faces are possible along a shared CAD edge.
-  return expected <= hitTolerance && expected <= nearest + 1e-7;
+  return expected <= tolerance && expected <= nearest + 1e-7;
 }
 
-function seedTriangle(pick, { body, positions, triangles }, frames, ownership, pickRays) {
+class PickError extends Error {}
+
+function seedTriangle(pick, { body, positions, triangles }, frames, ownership, pickRays, tolerance) {
   const { point } = pick;
   if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
-    throw new Error('Pick a point inside each surface to fill.');
+    throw new PickError('Pick a point inside each surface to fill.');
   }
   const candidates = [];
-  const limit = hitTolerance ** 2;
+  const limit = tolerance ** 2;
   for (let index = 0; index < triangles.length; index++) {
     const [a, b, c] = triangles[index].map(vertex => positions[vertex]);
-    if (point.some((value, axis) => value < Math.min(a[axis], b[axis], c[axis]) - hitTolerance ||
-        value > Math.max(a[axis], b[axis], c[axis]) + hitTolerance)) continue;
+    if (point.some((value, axis) => value < Math.min(a[axis], b[axis], c[axis]) - tolerance ||
+        value > Math.max(a[axis], b[axis], c[axis]) + tolerance)) continue;
     const normal = frames?.[index].normal ?? triangleFrame(positions, triangles[index]).normal;
     const distance = distanceSquared(point, [a, b, c], normal);
     if (distance <= limit) candidates.push({ index, distance });
   }
-  if (!candidates.length) throw new Error('The fill point no longer lies on the selected body. Pick the surface again.');
+  if (!candidates.length) throw new PickError('The fill point no longer lies on the selected body. Pick the surface again.');
   candidates.sort((a, b) => a.distance - b.distance);
   // CAD chords can lie behind a nearer neighboring triangle on a thin part.
   // Check the face reference before committing to a seed. Imported meshes use
@@ -142,14 +159,14 @@ function seedTriangle(pick, { body, positions, triangles }, frames, ownership, p
     if (found >= 0) {
       const index = batch[found].index;
       const normal = frames?.[index].normal ?? triangleFrame(positions, triangles[index]).normal;
-      if (exactPointMatches(pick, normal, body, pickRays)) return index;
+      if (exactPointMatches(pick, normal, body, pickRays, tolerance)) return index;
       break;
     }
   }
-  throw new Error('The fill point does not match the selected face. Pick the surface again.');
+  throw new PickError('The fill point does not match the selected face. Pick the surface again.');
 }
 
-function floodConnected(mesh, picks, angle, blocked, ownership, pickRays) {
+function floodConnected(mesh, picks, angle, blocked, ownership, pickRays, tolerance) {
   const { positions, triangles } = mesh;
   const frames = triangles.map(triangle => triangleFrame(positions, triangle));
   const minDot = Math.cos(angle * Math.PI / 180) - 1e-12;
@@ -172,7 +189,7 @@ function floodConnected(mesh, picks, angle, blocked, ownership, pickRays) {
   const included = new Uint8Array(triangles.length);
   const queue = [];
   for (const pick of picks) {
-    const seed = seedTriangle(pick, mesh, frames, ownership, pickRays);
+    const seed = seedTriangle(pick, mesh, frames, ownership, pickRays, tolerance);
     if (blocked[seed]) throw new Error('A fill point is on an excluded face. Pick another point or remove the exclusion.');
     if (included[seed]) continue;
     included[seed] = 1;
@@ -189,6 +206,7 @@ function floodConnected(mesh, picks, angle, blocked, ownership, pickRays) {
 }
 
 export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle }, pickRays) {
+  const tolerance = pickTolerance(mesh.positions);
   const exactPicks = coverage === 'selected-surfaces' ? picks : [];
   const pickedFaces = new Set(exactPicks.map(pick => pick.index));
   const excluded = new Set(excludedPicks.map(pick => pick.index));
@@ -197,16 +215,17 @@ export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle }, p
   for (const pick of [...exactPicks, ...excludedPicks]) {
     if (!Object.hasOwn(pick, 'point')) continue;
     try {
-      seedTriangle(pick, mesh, null, ownership, pickRays);
+      seedTriangle(pick, mesh, null, ownership, pickRays, tolerance);
     } catch (error) {
-      throw new Error('The pick point does not match the selected CAD face. Pick the face again.', { cause: error });
+      if (!(error instanceof PickError)) throw error;
+      throw new Error(`The pick point does not match the selected CAD face (index ${pick.index}). Pick the face again.`, { cause: error });
     }
   }
   const blocked = new Uint8Array(mesh.triangles.length);
   if (excluded.size) {
     for (let index = 0; index < blocked.length; index++) blocked[index] = excluded.has(ownership[index]);
   }
-  const filled = coverage === 'connected-fill' ? floodConnected(mesh, picks, angle, blocked, ownership, pickRays) : null;
+  const filled = coverage === 'connected-fill' ? floodConnected(mesh, picks, angle, blocked, ownership, pickRays, tolerance) : null;
   const weights = new Float32Array(mesh.triangles.length * 3);
   let active = 0;
   for (let index = 0; index < blocked.length; index++) {
