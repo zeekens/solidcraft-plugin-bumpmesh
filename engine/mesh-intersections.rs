@@ -203,6 +203,42 @@ fn coplanar_overlap(points: &[Point], a: Triangle, b: Triangle) -> bool {
     true
 }
 
+// A near-plane corner can be rounded onto the plane by plane_interval.
+// For triangles meeting at one vertex, test the other two corners relative
+// to that exact vertex. Only dismiss a crossing when both signs are clear.
+fn strictly_on_one_side(points: &[Point], face: Triangle, plane: Triangle, shared: u32) -> bool {
+    let vectors = |t: Triangle| {
+        let i = if t.corners[0] == shared {
+            0
+        } else if t.corners[1] == shared {
+            1
+        } else {
+            2
+        };
+        [1, 2].map(|step| {
+            sub(
+                points[t.corners[(i + step) % 3] as usize],
+                points[shared as usize],
+            )
+        })
+    };
+    let [u, v] = vectors(plane);
+    let normal = cross(u, v);
+    // Bound roundoff by the sum of absolute triple products, before
+    // cancellation in the cross and dot products. Uncertain signs stay
+    // with the conservative interval result.
+    let magnitude = [0, 1, 2].map(|i| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        (u[j] * v[k]).abs() + (u[k] * v[j]).abs()
+    });
+    let [a, b] = vectors(face).map(|w| {
+        let d = dot(normal, w);
+        let error = 16. * f64::EPSILON * dot(magnitude, w.map(f64::abs));
+        if d.abs() > error { d } else { 0. }
+    });
+    (a > 0. && b > 0.) || (a < 0. && b < 0.)
+}
+
 fn intersects(points: &[Point], a: Triangle, b: Triangle) -> bool {
     let by_a = distances(points, b, a);
     let [min_a, max_a] = interval(by_a);
@@ -218,18 +254,21 @@ fn intersects(points: &[Point], a: Triangle, b: Triangle) -> bool {
         return coplanar_overlap(points, a, b);
     }
     // Distinct planes sharing a topological edge can only meet along it.
-    if a.corners
-        .iter()
-        .filter(|corner| b.corners.contains(corner))
-        .count()
-        >= 2
-    {
+    let mut shared = a.corners.into_iter().filter(|id| b.corners.contains(id));
+    let first = shared.next();
+    if shared.next().is_some() {
         return false;
     }
     let axis = dominant(cross(a.normal, b.normal));
     let [a0, a1] = plane_interval(points, a.corners, by_b, axis);
     let [b0, b1] = plane_interval(points, b.corners, by_a, axis);
-    a1.min(b1) - a0.max(b0) > EPS
+    if a1.min(b1) - a0.max(b0) <= EPS {
+        return false;
+    }
+    if let Some(id) = first {
+        return !strictly_on_one_side(points, a, b, id) && !strictly_on_one_side(points, b, a, id);
+    }
+    true
 }
 
 struct Query<'a> {
@@ -432,6 +471,24 @@ mod tests {
             Check::Intersection
         );
         assert_eq!(check(&points, &[[0, 1, 2], [0, 4, 5]], 2), Check::Clear);
+    }
+
+    #[test]
+    fn near_plane_vertex_is_not_a_crossing() {
+        let mut points = [
+            [0., 0., 0.],
+            [1., 0., 0.],
+            [0., 1., 0.],
+            [0.25, 0.25, 0.8 * EPS],
+            [0.75, 0.1, 2. * EPS],
+        ];
+        let pair = [[0, 1, 2], [0, 3, 4]];
+        assert_eq!(check(&points, &pair, 2), Check::Clear);
+        assert_eq!(check(&points, &[[4, 3, 0], [1, 0, 2]], 2), Check::Clear);
+        points[3][2] *= -1.;
+        assert_eq!(check(&points, &pair, 2), Check::Intersection);
+        points[3][2] = 0.;
+        assert_eq!(check(&points, &pair, 2), Check::Intersection);
     }
 
     #[test]
