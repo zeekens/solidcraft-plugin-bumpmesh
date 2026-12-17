@@ -260,7 +260,7 @@ function floodConnected(mesh, frames, seeds, angle, blocked) {
   return included;
 }
 
-export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle }, query) {
+export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle, depth }, query) {
   const tolerance = pickTolerance(mesh.positions);
   const exactPicks = coverage === 'selected-surfaces' ? picks : [];
   const pickedFaces = new Set(exactPicks.map(pick => pick.index));
@@ -283,6 +283,9 @@ export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle }, q
     if (selected && !blocked[index]) active++;
     else weights.fill(1, index * 3, index * 3 + 3);
   }
-  if (coverage !== 'whole-body' && !active) throw new Error('Pick at least one surface that is not excluded.');
+  if (!active) {
+    if (coverage !== 'whole-body') throw new Error('Pick at least one surface that is not excluded.');
+    if (depth !== 0) throw new Error('All surfaces are excluded. Remove at least one face from the exclusions.');
+  }
   return weights;
 }

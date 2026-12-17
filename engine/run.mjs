@@ -315,8 +315,10 @@ async function apply(parameters) {
     spacingU: spacing, spacingV: independent_spacing ? spacing_v : spacing,
     offsetU: offset_u, offsetV: offset_v, rotation: rotation % 360,
   };
-  const mask = { coverage, picks: include_faces, excludedPicks: exclude_faces, angle: fill_angle };
-  const faceWeights = coverage !== 'whole-body' || (depth > 0 && exclude_faces.length)
+  // Zero depth copies the original positions, but supplied CAD references
+  // must still belong to this body.
+  const mask = { coverage, picks: include_faces, excludedPicks: exclude_faces, angle: fill_angle, depth };
+  const faceWeights = coverage !== 'whole-body' || exclude_faces.length
     ? buildFaceMask(source, mask, faceQuery(before.bodies)) : null;
   const mesh = depth === 0
     ? { positions: source.positions.flat(), triangles: sourceTriangles }

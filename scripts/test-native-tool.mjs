@@ -131,6 +131,18 @@ try {
   assert(invalid.isError && JSON.stringify(invalid.content).includes('spacing_v'), 'MCP accepted zero tile height.');
   const wrongFace = await call(name, { ...options, exclude_faces: [{ type: 'face', body: 'Other', index: wall.index }] });
   assert(wrongFace.isError && JSON.stringify(wrongFace.content).includes('selected for texturing'), 'MCP accepted a face from another body.');
+  const allFaces = faces.map(({ index }) => ({ type: 'face', body: 'Body1', index }));
+  const empty = await call(name, { ...options, exclude_faces: allFaces });
+  assert(empty.isError && /all surfaces are excluded/i.test(JSON.stringify(empty.content)),
+    'Whole-body texturing with every face excluded silently baked a smooth copy.');
+  const missingFace = { ...allFaces[0], index: Math.max(...faces.map(f => f.index)) + 1 };
+  const staleCopy = await call(name, { ...options, depth: 0, exclude_faces: [missingFace] });
+  assert(staleCopy.isError && /face is missing/i.test(JSON.stringify(staleCopy.content)),
+    'Zero depth accepted an obsolete CAD reference.');
+  assert.deepEqual(await bodies(), ['Body1']);
+  const copy = resultOf(await call(name, { ...options, depth: 0, exclude_faces: allFaces }));
+  assert.equal(copy.result.name, 'Textured Body1');
+  await execute('edit.undo');
   assert.deepEqual(await bodies(), ['Body1']);
   const { result } = resultOf(await call(name, options));
   assert.equal(result.name, 'Textured Body1');
