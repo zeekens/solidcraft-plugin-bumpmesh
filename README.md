@@ -73,7 +73,17 @@ npm ci --prefix engine --ignore-scripts
 
 If the tools are outside `PATH`, pass `-WasmToolsPath` to the build and `-SolidCraftCliPath` to the tests. The build also accepts a clean checkout at the pinned revision through `-JavySourcePath` and a previously downloaded WASI SDK archive through `-WasiSdkArchive`.
 
-For a release, build the same commit in two clean directories with matching Windows, PowerShell, Node and toolchain versions. Compare SHA-256 hashes with `Get-FileHash` for the ZIP in `target` and the Wasm in `target/plugin/solidcraft-bumpmesh`. Test the exact ZIP you intend to distribute. Include `engine/runtime/Cargo.lock` alongside the root Cargo lockfile and `engine/package-lock.json` in dependency scans.
+For a release, build the same commit in two clean directories with matching Windows, PowerShell, Node and toolchain versions. Include `engine/runtime/Cargo.lock` alongside the root Cargo lockfile and `engine/package-lock.json` in dependency scans. From the first build, compare the intermediate engine, final component and archive against the second build, then test the exact ZIP you intend to distribute.
+
+```powershell
+$other = '..\second-build\target'
+$version = (Get-Content 'plugin/solidcraft-bumpmesh/plugin.json' -Raw | ConvertFrom-Json).version
+foreach ($file in 'bumpmesh-engine.wasm', 'plugin/solidcraft-bumpmesh/solidcraft-bumpmesh.wasm', "solidcraft-bumpmesh-$version.zip") {
+    $first = (Get-FileHash -LiteralPath "target/$file" -ErrorAction Stop).Hash
+    if ($first -ne (Get-FileHash -LiteralPath "$other/$file" -ErrorAction Stop).Hash) { throw "Build mismatch in $file" }
+    "$first  $file"
+}
+```
 
 ## Support the upstream projects
 

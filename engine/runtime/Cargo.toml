@@ -12,9 +12,13 @@ crate-type = ["cdylib"]
 [features]
 compiler = []
 
+# Keep path dependencies under this root so Cargo computes relative package
+# identities in fresh build directories. Javy owns its own workspace metadata.
+[workspace]
+exclude = ["javy"]
+
 [dependencies]
-# build-javy.ps1 stages an immutable export of Javy next to this crate.
-javy-plugin-api = { path = "../javy/crates/plugin-api" }
+javy-plugin-api = { path = "javy/crates/plugin-api" }
 
 [profile.release]
 panic = "abort"

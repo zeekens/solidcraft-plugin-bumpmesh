@@ -65,7 +65,7 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -cne $sdkSha256)
 
 $unpack = Join-Path $tools ([IO.Path]::GetRandomFileName())
 $runtime = Join-Path $unpack 'runtime'
-$javy = Join-Path $unpack 'javy'
+$javy = Join-Path $runtime 'javy'
 $target = Join-Path $unpack 'target'
 $null = New-Item -ItemType Directory -Path $unpack
 $previous = @{}
@@ -73,7 +73,8 @@ $locationChanged = $false
 try {
     # Use only the runtime sources. Ignore untracked files and any prebuilt
     # artifacts in the supplied checkout. Our standalone crate owns the lock.
-    $null = New-Item -ItemType Directory -Path $javy, $runtime
+    $null = New-Item -ItemType Directory -Path $runtime
+    $null = New-Item -ItemType Directory -Path $javy
     $sources = Join-Path $unpack 'source.tar'
     & git --no-replace-objects -C $source -c core.autocrlf=false archive --format=tar "--output=$sources" `
         $revision Cargo.toml crates/javy crates/plugin-api

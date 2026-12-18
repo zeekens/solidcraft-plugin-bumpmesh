@@ -45,8 +45,6 @@ if ($LASTEXITCODE -ne 0) { throw 'BumpMesh bundling failed. Install the pinned b
     -NodePath $node -EngineJs $engineJs -EngineWasm $engineWasm
 & $wasmTools parse (Join-Path $repo 'engine/streams.wat') -o $streamWasm
 if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter did not compile.' }
-& $node (Join-Path $PSScriptRoot 'test-streams.mjs') $streamWasm
-if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter failed its isolation checks.' }
 Push-Location -LiteralPath $repo
 try {
     & $rustc --edition=2024 --target=wasm32-unknown-unknown --crate-type=cdylib -O -C panic=abort -C strip=symbols -C lto=fat -C codegen-units=1 `
@@ -62,6 +60,8 @@ $validatorWat = & $wasmTools print --skeleton $validatorWasm
 if ($LASTEXITCODE -ne 0 -or ($validatorWat -cmatch '^\s*\(data\b')) {
     throw 'The mesh validator contains fixed data in shared guest memory.'
 }
+& $node (Join-Path $PSScriptRoot 'test-streams.mjs') $streamWasm $validatorWasm
+if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter failed its isolation checks.' }
 & $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-merge') $engineWasm javy $streamWasm wasi_snapshot_preview1 $validatorWasm mesh-validator --all-features -o $engineLinked
 if ($LASTEXITCODE -ne 0) { throw 'Could not link BumpMesh to its in-memory streams.' }
 & $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-opt') $engineLinked --all-features -O3 -o $engineOptimized
