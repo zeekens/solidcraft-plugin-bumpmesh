@@ -177,13 +177,11 @@ function host(command, params) {
   const name = encoder.encode(command);
   const args = encoder.encode(JSON.stringify(params));
   if (args.length > 1024 * 1024) throw new Error('The mesh exceeds SolidCraft’s transfer limit. Use a coarser mesh resolution.');
-  const packet = new Uint8Array(8 + name.length + args.length);
-  const header = new DataView(packet.buffer);
-  header.setUint32(0, 0x514d4200, true);
-  header.setUint32(4, name.length, true);
-  packet.set(name, 8);
-  packet.set(args, 8 + name.length);
-  if (Javy.IO.writeSync(2, packet) !== packet.length) throw new Error(`Could not send ${command} to SolidCraft.`);
+  const packet = new Uint8Array(4 + name.length + args.length);
+  new DataView(packet.buffer).setUint32(0, name.length, true);
+  packet.set(name, 4);
+  packet.set(args, 4 + name.length);
+  if (bumpmeshCommand(packet) !== 0) throw new Error(`Could not send ${command} to SolidCraft.`);
   const message = readText(0);
   if (!message) throw new Error(`SolidCraft did not reply to ${command}.`);
   const reply = message.slice(1);
@@ -196,11 +194,11 @@ function assertNoIntersections(positions, triangles) {
   // vertices through a host command or doing geometry arithmetic in QuickJS.
   const indexStart = 16 + positions.length * 8;
   const packet = new Uint8Array(indexStart + triangles.length * 4);
-  new Uint32Array(packet.buffer, 0, 4).set([0x414d4200, positions.length / 3, triangles.length / 3, 0]);
+  new Uint32Array(packet.buffer, 0, 4).set([0, positions.length / 3, triangles.length / 3, 0]);
   new Float64Array(packet.buffer, 16, positions.length).set(positions);
   new Uint32Array(packet.buffer, indexStart).set(triangles);
   const verdict = new Uint8Array(1);
-  if (Javy.IO.writeSync(2, packet) !== packet.length || Javy.IO.readSync(0, verdict) !== 1) {
+  if (bumpmeshValidate(packet) !== 0 || Javy.IO.readSync(0, verdict) !== 1) {
     throw new Error('Could not complete the mesh intersection check.');
   }
   if (verdict[0] === 1) throw new Error('The result contains intersecting surfaces. Reduce the relief height or change the texture coverage.');

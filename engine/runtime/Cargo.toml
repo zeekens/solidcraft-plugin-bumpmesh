@@ -1,0 +1,22 @@
+[package]
+name = "bumpmesh-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+
+[lib]
+path = "runtime.rs"
+crate-type = ["cdylib"]
+
+[features]
+compiler = []
+
+[dependencies]
+# build-javy.ps1 stages an immutable export of Javy next to this crate.
+javy-plugin-api = { path = "../javy/crates/plugin-api" }
+
+[profile.release]
+panic = "abort"
+strip = "symbols"
+codegen-units = 1

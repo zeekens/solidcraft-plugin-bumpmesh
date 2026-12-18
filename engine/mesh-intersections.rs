@@ -396,6 +396,7 @@ pub unsafe extern "C" fn check_mesh(packet: *const u8, size: usize, workspace: *
     let triangles = header[2] as usize;
     if vertices > MAX_VERTICES
         || triangles > MAX_TRIANGLES
+        || header[0] != 0
         || header[3] != 0
         || size != 16 + vertices * size_of::<Point>() + triangles * size_of::<[u32; 3]>()
     {

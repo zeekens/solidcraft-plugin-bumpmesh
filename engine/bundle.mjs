@@ -9,7 +9,8 @@ const [output, packagePath] = process.argv.slice(2);
 if (!output || !packagePath) throw new Error('Pass the JavaScript bundle path and plugin package directory.');
 const assetFolder = new URL('../vendor/bumpmesh/catalog/', import.meta.url);
 const textureCredits = new URL('catalog.json', assetFolder);
-const { textures } = JSON.parse(readFileSync(textureCredits, 'utf8'));
+const credits = readFileSync(textureCredits, 'utf8').replaceAll('\r\n', '\n');
+const { textures } = JSON.parse(credits);
 if (!Array.isArray(textures) || !textures.length || textures.some(item =>
   typeof item?.id !== 'string' || !item.id || /[^a-z0-9-]/.test(item.id))) {
   throw new Error('Invalid BumpMesh catalog texture ID.');
@@ -41,7 +42,7 @@ if (!textureSchema.oneOf.some(option => option.const === textureSchema.default))
 
 const previews = join(packagePath, 'previews');
 mkdirSync(previews, { recursive: true });
-copyFileSync(textureCredits, join(packagePath, 'texture-credits.json'));
+writeFileSync(join(packagePath, 'texture-credits.json'), credits);
 for (const { id, preview } of sources) copyFileSync(preview, join(previews, `${id}.png`));
 writeFileSync(join(packagePath, 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 

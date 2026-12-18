@@ -63,7 +63,7 @@ Check the result for `resolution_limited: true` when the selected region fills t
 
 ## Build and test on Windows
 
-Install Git, Node.js, Rust through `rustup`, and Visual Studio Build Tools with **Desktop development with C++**. Use the SolidCraft CLI for the tests and download `wasm-tools` 1.263.0 for Windows x64. The first build compiles Javy from pinned source with a checksum-verified WASI SDK. [Javy source](https://github.com/bytecodealliance/javy/tree/702f93bdcf6bfd3b6b9b47866889eb7a73d6bfd2) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
+Install Git, Node.js, Rust through `rustup`, and Visual Studio Build Tools with **Desktop development with C++**. Use the SolidCraft CLI for the tests and download `wasm-tools` 1.263.0 for Windows x64. The build compiles QuickJS bytecode and the plugin with the same pinned Javy runtime and a checksum-verified WASI SDK. [Javy source](https://github.com/bytecodealliance/javy/tree/702f93bdcf6bfd3b6b9b47866889eb7a73d6bfd2) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
 
 ```powershell
 npm ci --prefix engine --ignore-scripts
@@ -72,6 +72,8 @@ npm ci --prefix engine --ignore-scripts
 ```
 
 If the tools are outside `PATH`, pass `-WasmToolsPath` to the build and `-SolidCraftCliPath` to the tests. The build also accepts a clean checkout at the pinned revision through `-JavySourcePath` and a previously downloaded WASI SDK archive through `-WasiSdkArchive`.
+
+For a release, build the same commit in two clean directories with matching Windows, PowerShell, Node and toolchain versions. Compare SHA-256 hashes with `Get-FileHash` for the ZIP in `target` and the Wasm in `target/plugin/solidcraft-bumpmesh`. Test the exact ZIP you intend to distribute. Include `engine/runtime/Cargo.lock` alongside the root Cargo lockfile and `engine/package-lock.json` in dependency scans.
 
 ## Support the upstream projects
 
