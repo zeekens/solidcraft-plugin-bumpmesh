@@ -7,7 +7,7 @@ import { refineMask } from './refine.mjs';
 import { buildOutlineWrap, OUTLINE_CUT_STEP_MM } from '../vendor/bumpmesh/js/outlineWrap.js';
 import { MODE_OUTLINE_WRAP } from '../vendor/bumpmesh/js/mapping.js';
 import presets from 'bumpmesh:textures';
-import { buildFaceMask, sourceTolerance, validateFacePicks } from './face-mask.mjs';
+import { addCapFaceWeights, buildFaceMask, sourceTolerance, validateFacePicks } from './face-mask.mjs';
 
 // Pipeline yields are only scheduling hints. The SolidCraft guest uses its
 // own bounded job, and the engine has neither a real clock nor a timer service.
@@ -144,7 +144,8 @@ async function texture(request) {
     return { ...packMesh(output, packed.triangles), origin, limited: refined.limited };
   }
   const result = await runExportPipeline({
-    bounds, positions, faceWeights, mode: 'export', imageData: { data }, imgWidth: width, imgHeight: height,
+    bounds, positions, faceWeights: addCapFaceWeights(positions, faceWeights, settings),
+    mode: 'export', imageData: { data }, imgWidth: width, imgHeight: height,
     settings, regularizeOpts: {
       aspectThreshold: 5, slack: 3, aggressiveSlack: 8, extremeSliverAspect: 8,
       maxNormalDeltaCos: Math.cos(15 * Math.PI / 180), aggressiveNormalDeltaCos: Math.cos(25 * Math.PI / 180), preserveExcluded: true,

@@ -181,7 +181,7 @@ $invalidHeight.independent_spacing = $true
 $invalidHeight.spacing_v = 0
 $cases = @{
     'roof-tiles' = @{ params = $options; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
-    'roof-tiles-fine' = @{ params = $fine; expect = @{ reply = @{ result = @{ name = $meshName; triangles = 14074; vertices = 7039 } }; model = @{ body_count = 2 } } }
+    'roof-tiles-fine' = @{ params = $fine; expect = @{ reply = @{ result = @{ name = $meshName; triangles = 10404; vertices = 5204 } }; model = @{ body_count = 2 } } }
     'zero-depth' = @{ params = $zero; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
     'negative-depth' = @{ params = $invalid; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
     'invalid-independent-height' = @{ params = $invalidHeight; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
@@ -198,6 +198,35 @@ try {
     Invoke-SolidCraft -CliArguments @('--version') | Write-Host
     $sourceDesign = Join-Path $testDirectory 'rounded-box.sc'
     $baseline = Invoke-DesignScript -Name 'create-rounded-box' -Steps ($shape + @($sourceMesh)) -Arguments @('--save', $sourceDesign)
+    # Recreate the neutral fixture used in the standalone Brick comparison.
+    $paritySource = (Invoke-DesignScript -Name 'create-brick-parity-box' -Steps @(
+        @{ command = 'solid.box'; params = @{ length = 40; width = 24; height = 12; corner = @(0, 0, 0) } },
+        @{ command = 'solid.fillet'; params = @{ body = 'Body1'; radius = 3; edges = @(@(0, 0, 6), @(40, 0, 6), @(40, 24, 6), @(0, 24, 6)) } },
+        @{ command = 'model.mesh'; params = @{ body = 'Body1'; tolerance = 0.05 } }
+    ))[-1]
+    $parityMesh = @{
+        name = 'Body1'
+        positions = @(foreach ($point in $paritySource.positions) { $point })
+        triangles = @(foreach ($face in $paritySource.triangles) { $face })
+    }
+    $parityImport = @{ command = 'timeline.add'; params = @{ feature = @{
+        type = 'mesh_import'; component = 0; name = 'Body1'; body_names = @('Body1')
+        file = 'rounded-box-source.3mf'; meshes = @($parityMesh)
+    } } }
+    $parityFixture = Join-Path $testDirectory 'brick-parity.sc'
+    $null = Invoke-DesignScript -Name 'import-brick-parity-mesh' -Steps @($parityImport) -Arguments @('--save', $parityFixture)
+    $parityOptions = $options.Clone()
+    $parityOptions.texture = 'brick'
+    $parityOptions.spacing = 6
+    $parityOptions.depth = 0.25
+    $parityOptions.resolution = 1.6
+    Write-JsonFile -Path (Join-Path $testDirectory 'brick-parity.json') -Value @{
+        design = 'brick-parity.sc'
+        entry = 'apply-bumpmesh'
+        params = $parityOptions
+        expect = @{ reply = @{ result = @{ name = $meshName; triangles = 6628; vertices = 3316 } }; model = @{ body_count = 2 } }
+    }
+
     Invoke-SolidCraft -CliArguments @('plugin', 'check', $package) | Write-Host
     Invoke-SolidCraft -CliArguments @('plugin', 'test', $testPackage, '--require-cases') | Write-Host
 
@@ -236,7 +265,7 @@ try {
     }
     $mesh = $reopened[2]
     Assert-ClosedMesh -Mesh $mesh
-    if ($mesh.triangles.Count -ne $result[0].result.triangles -or $mesh.triangles.Count -ne 8488) {
+    if ($mesh.triangles.Count -ne $result[0].result.triangles -or $mesh.triangles.Count -ne 5990) {
         throw 'Unexpected mesh size for the pinned BumpMesh rounded-box fixture.'
     }
     $peak = Measure-RoundedBoxRelief -Mesh $mesh

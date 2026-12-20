@@ -270,6 +270,27 @@ function floodConnected(mesh, frames, seeds, angle, blocked) {
   return included;
 }
 
+// Match BumpMesh's buildCombinedFaceWeights on the same Float32 triangle
+// positions the export pipeline receives. Keep any earlier CAD exclusions.
+export function addCapFaceWeights(positions, faceWeights, { bottomAngleLimit, topAngleLimit }) {
+  if (bottomAngleLimit <= 0 && topAngleLimit <= 0) return faceWeights;
+  const weights = faceWeights ?? new Float32Array(positions.length / 3);
+  for (let i = 0; i < positions.length; i += 9) {
+    const corner = i / 3;
+    if (weights[corner] > 0.99) continue;
+    const ax = positions[i], ay = positions[i + 1], az = positions[i + 2];
+    const ux = positions[i + 3] - ax, uy = positions[i + 4] - ay, uz = positions[i + 5] - az;
+    const vx = positions[i + 6] - ax, vy = positions[i + 7] - ay, vz = positions[i + 8] - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const area = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    const normalZ = area > 1e-12 ? nz / area : 0;
+    const limit = normalZ < 0 ? bottomAngleLimit : topAngleLimit;
+    const angle = Math.acos(Math.abs(normalZ)) * (180 / Math.PI);
+    if (limit > 0 && angle <= limit) weights.fill(1, corner, corner + 3);
+  }
+  return weights;
+}
+
 export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle, depth }, query) {
   const tolerance = pickTolerance(mesh.positions);
   const exactPicks = coverage === 'selected-surfaces' ? picks : [];

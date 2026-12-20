@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
-import { buildFaceMask } from '../engine/face-mask.mjs';
+import { addCapFaceWeights, buildFaceMask } from '../engine/face-mask.mjs';
 
 const body = 'Wall';
 const plane = [[0, 0, 0], [1, 0, 0], [0, 1, 0]];
@@ -51,4 +51,21 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   assert.deepEqual([...buildFaceMask(mesh, options, query)], [1, 1, 1, 0, 0, 0]);
   assert.throws(() => buildFaceMask(mesh, { ...options, picks: [pick(9, point)] }, query), /does not match/);
 }
-console.log('Verified bounded CAD batches, exclusion precedence and thin-wall seed fallback.');
+// The pre-subdivision mask protects both caps and preserves CAD exclusions.
+{
+  const soup = new Float32Array([
+    0, 0, 0, 1, 0, 0, 0, 1, 0,   // Top.
+    0, 0, 0, 0, 1, 0, 1, 0, 0,   // Bottom.
+    0, 0, 0, 1, 0, 0, 0, 0, 1,   // Vertical.
+    0, 0, 0, 1, 0, 0, 0, 1, 0.2, // Inside the cap angle.
+    0, 0, 0, 1, 0, 0, 0, 1, 0.3, // Outside the cap angle.
+  ]);
+  assert.equal(addCapFaceWeights(soup, null, { bottomAngleLimit: 0, topAngleLimit: 0 }), null);
+  const angles = { bottomAngleLimit: 15, topAngleLimit: 15 };
+  assert.deepEqual([...addCapFaceWeights(soup, null, angles)],
+    [1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0]);
+  const excludedWall = new Float32Array(15).fill(1, 6, 9);
+  assert.deepEqual([...addCapFaceWeights(soup, excludedWall, { ...angles, topAngleLimit: 0 })],
+    [0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
+}
+console.log('Verified bounded CAD batches, exclusion precedence, thin-wall seed fallback and cap masks.');
