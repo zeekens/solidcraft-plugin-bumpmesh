@@ -181,7 +181,7 @@ $invalidHeight.independent_spacing = $true
 $invalidHeight.spacing_v = 0
 $cases = @{
     'roof-tiles' = @{ params = $options; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
-    'roof-tiles-fine' = @{ params = $fine; expect = @{ reply = @{ result = @{ name = $meshName; triangles = 14074; vertices = 7039 } }; model = @{ body_count = 2 } } }
+    'roof-tiles-fine' = @{ params = $fine; expect = @{ reply = @{ result = @{ name = $meshName; triangles = 10404; vertices = 5204 } }; model = @{ body_count = 2 } } }
     'zero-depth' = @{ params = $zero; expect = @{ reply = @{ result = @{ name = $meshName } }; model = @{ body_count = 2 } } }
     'negative-depth' = @{ params = $invalid; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
     'invalid-independent-height' = @{ params = $invalidHeight; expect = @{ error = 'invalid_input'; model = @{ body_count = 1 } } }
@@ -198,6 +198,35 @@ try {
     Invoke-SolidCraft -CliArguments @('--version') | Write-Host
     $sourceDesign = Join-Path $testDirectory 'rounded-box.sc'
     $baseline = Invoke-DesignScript -Name 'create-rounded-box' -Steps ($shape + @($sourceMesh)) -Arguments @('--save', $sourceDesign)
+    # Recreate the neutral fixture used in the standalone Brick comparison.
+    $paritySource = (Invoke-DesignScript -Name 'create-brick-parity-box' -Steps @(
+        @{ command = 'solid.box'; params = @{ length = 40; width = 24; height = 12; corner = @(0, 0, 0) } },
+        @{ command = 'solid.fillet'; params = @{ body = 'Body1'; radius = 3; edges = @(@(0, 0, 6), @(40, 0, 6), @(40, 24, 6), @(0, 24, 6)) } },
+        @{ command = 'model.mesh'; params = @{ body = 'Body1'; tolerance = 0.05 } }
+    ))[-1]
+    $parityMesh = @{
+        name = 'Body1'
+        positions = @(foreach ($point in $paritySource.positions) { $point })
+        triangles = @(foreach ($face in $paritySource.triangles) { $face })
+    }
+    $parityImport = @{ command = 'timeline.add'; params = @{ feature = @{
+        type = 'mesh_import'; component = 0; name = 'Body1'; body_names = @('Body1')
+        file = 'rounded-box-source.3mf'; meshes = @($parityMesh)
+    } } }
+    $parityFixture = Join-Path $testDirectory 'brick-parity.sc'
+    $null = Invoke-DesignScript -Name 'import-brick-parity-mesh' -Steps @($parityImport) -Arguments @('--save', $parityFixture)
+    $parityOptions = $options.Clone()
+    $parityOptions.texture = 'brick'
+    $parityOptions.spacing = 6
+    $parityOptions.depth = 0.25
+    $parityOptions.resolution = 1.6
+    Write-JsonFile -Path (Join-Path $testDirectory 'brick-parity.json') -Value @{
+        design = 'brick-parity.sc'
+        entry = 'apply-bumpmesh'
+        params = $parityOptions
+        expect = @{ reply = @{ result = @{ name = $meshName; triangles = 6628; vertices = 3316 } }; model = @{ body_count = 2 } }
+    }
+
     Invoke-SolidCraft -CliArguments @('plugin', 'check', $package) | Write-Host
     Invoke-SolidCraft -CliArguments @('plugin', 'test', $testPackage, '--require-cases') | Write-Host
 
@@ -236,7 +265,7 @@ try {
     }
     $mesh = $reopened[2]
     Assert-ClosedMesh -Mesh $mesh
-    if ($mesh.triangles.Count -ne $result[0].result.triangles -or $mesh.triangles.Count -ne 8488) {
+    if ($mesh.triangles.Count -ne $result[0].result.triangles -or $mesh.triangles.Count -ne 5990) {
         throw 'Unexpected mesh size for the pinned BumpMesh rounded-box fixture.'
     }
     $peak = Measure-RoundedBoxRelief -Mesh $mesh
@@ -349,10 +378,57 @@ try {
     if (-not ($sample[1].positions | Where-Object { $_[0] -lt -0.06 })) {
         throw 'Face exclusion suppressed the opposite wall too.'
     }
+    # A legitimate viewport point can sit inside the analytic cylinder by
+    # more than the plugin's 0.05 mm source chord. Keep this synthetic so a
+    # regression in either pick validation or fuel accounting is reproducible.
+    $cylinder = @{ command = 'solid.cylinder'; params = @{ radius = 25; height = 70 } }
+    $surface = Invoke-DesignScript -Name 'cylinder-faces' -Steps @(
+        $cylinder, @{ command = 'model.faces'; params = @{ body = 'Body1' } }
+    )
+    $side = $surface[1].faces | Where-Object { $_.surface_type -eq 'cylinder' } | Select-Object -First 1
+    if ($null -eq $side) { throw 'Missing cylindrical face.' }
+    $apply.params.params = @{
+        body = @(@{ type = 'body'; name = 'Body1' })
+        coverage = 'selected-surfaces'
+        include_faces = @(@{ type = 'face'; body = 'Body1'; index = $side.index; point = @(0, -24.91, 35) })
+        texture = 'basket'; projection = 'box'; spacing = 3; depth = 0.25; resolution = 1.1
+    }
+    $dense = Invoke-DesignScript -Name 'dense-cylinder' -Steps @($cylinder, $apply, $texturedMesh)
+    Assert-ClosedMesh -Mesh $dense[2]
+    if ($dense[1].result.triangles -gt 16384 -or $dense[1].result.vertices -gt 8192 -or
+        $dense[1].result.resolution_limited -ne $true) {
+        throw 'Dense refinement did not report the mesh budget correctly.'
+    }
+    if (-not ($dense[2].positions | Where-Object { $_[0] -gt 25.05 -and $_[2] -gt 5 -and $_[2] -lt 65 }) -or
+        ($dense[2].positions | Where-Object { $_[2] -lt -0.00001 -or $_[2] -gt 70.00001 })) {
+        throw 'Cylindrical relief was lost or crossed a cap.'
+    }
+    Write-Host 'Verified a curved viewport pick and a dense masked bake under the standard fuel limit.'
+
+    # All 128 distinct seeds lie on the same connected cylindrical wall.
+    # Probing each point separately used to exceed the host call budget.
+    $apply.params.params.coverage = 'connected-fill'
+    $apply.params.params.fill_angle = 12
+    $apply.params.params.include_faces = @(foreach ($i in 0..127) {
+        $point = @((25 * [Math]::Cos(0.04 * $i)), (25 * [Math]::Sin(0.04 * $i)), (10 + 0.35 * $i))
+        @{ type = 'face'; body = 'Body1'; index = $side.index; point = $point }
+    })
+    $filled = Invoke-DesignScript -Name 'full-seed-list' -Steps @($cylinder, $apply, $texturedMesh)
+    foreach ($field in 'positions', 'triangles') {
+        $expected = ConvertTo-Json -InputObject $dense[2].$field -Depth 4 -Compress
+        $actual = ConvertTo-Json -InputObject $filled[2].$field -Depth 4 -Compress
+        if ($expected -cne $actual) { throw "Connected fill changed the cylinder $field." }
+    }
+    Write-Host 'Verified a full list of 128 fill points matches the single CAD face.'
+
     # Install only after the save/reopen check has exercised the empty plugin folder.
     $mcpArchive = Join-Path $runDirectory 'mcp-plugin.zip'
     Compress-Archive -LiteralPath (Join-Path $package 'plugin.json'), (Join-Path $package $manifest.runtime.module), (Join-Path $package 'previews') -DestinationPath $mcpArchive
     $node = (Get-Command -Name $NodePath -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    & $node (Join-Path $PSScriptRoot 'test-refine.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'The masked subdivision regression failed.' }
+    & $node (Join-Path $PSScriptRoot 'test-face-mask.mjs')
+    if ($LASTEXITCODE -ne 0) { throw 'The CAD face selection regression failed.' }
     & $node (Join-Path $PSScriptRoot 'test-native-tool.mjs') $solidCraft $emptyPlugins $sourceDesign $manifest.version $mcpArchive
     if ($LASTEXITCODE -ne 0) { throw 'The SolidCraft MCP plugin regression failed.' }
 

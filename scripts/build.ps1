@@ -27,7 +27,6 @@ if ($manifest.id -ne 'solidcraft-bumpmesh' -or $manifest.runtime.module -ne 'sol
 if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)*$') {
     throw 'The source manifest must have a version suitable for the archive name.'
 }
-$javy = & (Join-Path $PSScriptRoot 'build-javy.ps1') -SourcePath $JavySourcePath -WasiSdkArchive $WasiSdkArchive
 
 $engineJs = Join-Path $target 'bumpmesh-engine.js'
 $engineWasm = Join-Path $target 'bumpmesh-engine.wasm'
@@ -42,8 +41,8 @@ $component = Join-Path $package $manifest.runtime.module
 
 & $node (Join-Path $repo 'engine/bundle.mjs') $engineJs $package
 if ($LASTEXITCODE -ne 0) { throw 'BumpMesh bundling failed. Install the pinned build dependencies with npm ci --prefix engine.' }
-& $javy build -C deterministic=y -C source=omitted -J event-loop=y -J simd-json-builtins=n $engineJs -o $engineWasm
-if ($LASTEXITCODE -ne 0) { throw 'Javy could not compile the bundled BumpMesh engine.' }
+& (Join-Path $PSScriptRoot 'build-javy.ps1') -SourcePath $JavySourcePath -WasiSdkArchive $WasiSdkArchive `
+    -NodePath $node -EngineJs $engineJs -EngineWasm $engineWasm
 & $wasmTools parse (Join-Path $repo 'engine/streams.wat') -o $streamWasm
 if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter did not compile.' }
 Push-Location -LiteralPath $repo
@@ -61,6 +60,8 @@ $validatorWat = & $wasmTools print --skeleton $validatorWasm
 if ($LASTEXITCODE -ne 0 -or ($validatorWat -cmatch '^\s*\(data\b')) {
     throw 'The mesh validator contains fixed data in shared guest memory.'
 }
+& $node (Join-Path $PSScriptRoot 'test-streams.mjs') $streamWasm $validatorWasm
+if ($LASTEXITCODE -ne 0) { throw 'The private stream adapter failed its isolation checks.' }
 & $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-merge') $engineWasm javy $streamWasm wasi_snapshot_preview1 $validatorWasm mesh-validator --all-features -o $engineLinked
 if ($LASTEXITCODE -ne 0) { throw 'Could not link BumpMesh to its in-memory streams.' }
 & $node (Join-Path $repo 'engine/node_modules/binaryen/bin/wasm-opt') $engineLinked --all-features -O3 -o $engineOptimized
@@ -89,20 +90,21 @@ foreach ($option in $builtManifest.runtime.entries[0].input_schema.properties.te
     if ($image -notmatch '^previews/[a-z0-9-]+\.png$') { throw 'Invalid bundled preview path.' }
     $packageEntries += $image
 }
-$packageNotice = Join-Path $package 'NOTICE.md'
-Copy-Item -LiteralPath (Join-Path $repo 'NOTICE.md') -Destination $packageNotice
-$packageEntries += 'NOTICE.md'
-$packageLicense = Join-Path $package 'LICENSE'
-Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $packageLicense
-$packageEntries += 'LICENSE'
+function Copy-PackageText {
+    param([string] $Path)
+    # Git checkout line endings must not affect the installable ZIP.
+    $text = [IO.File]::ReadAllText((Join-Path $repo $Path)).Replace("`r`n", "`n")
+    [IO.File]::WriteAllText((Join-Path $package (Split-Path -Leaf $Path)), $text, [Text.UTF8Encoding]::new($false))
+}
+Copy-PackageText 'NOTICE.md'
+Copy-PackageText 'LICENSE'
+$packageEntries += @('NOTICE.md', 'LICENSE')
 foreach ($license in @('LICENSE-MIT', 'LICENSE-APACHE')) {
-    $packageLicense = Join-Path $package $license
-    Copy-Item -LiteralPath (Join-Path $repo "wit/licenses/$license") -Destination $packageLicense
+    Copy-PackageText "wit/licenses/$license"
     $packageEntries += $license
 }
 foreach ($license in @('THREE-MIT.txt', 'QUICKJS-MIT.txt', 'JAVY-APACHE-LLVM.txt')) {
-    $packageLicense = Join-Path $package $license
-    Copy-Item -LiteralPath (Join-Path $repo "vendor/licenses/$license") -Destination $packageLicense
+    Copy-PackageText "vendor/licenses/$license"
     $packageEntries += $license
 }
 
@@ -114,8 +116,13 @@ try {
     $zip = [System.IO.Compression.ZipFile]::Open($pendingArchive, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($entry in $packageEntries) {
-            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $zip, (Join-Path $package $entry), $entry, [System.IO.Compression.CompressionLevel]::Optimal)
+            $item = $zip.CreateEntry($entry, [System.IO.Compression.CompressionLevel]::Optimal)
+            $item.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+            $source = [IO.File]::OpenRead((Join-Path $package $entry))
+            try {
+                $destination = $item.Open()
+                try { $source.CopyTo($destination) } finally { $destination.Dispose() }
+            } finally { $source.Dispose() }
         }
     } finally {
         $zip.Dispose()

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { runExportPipeline } from '../vendor/bumpmesh/js/exportPipeline.js';
+import { applyDisplacement } from '../vendor/bumpmesh/js/displacement.js';
+import { collapseNeedleEdges, remapPipelineInput } from '../vendor/bumpmesh/js/meshRepair.js';
+import { THREE } from '../vendor/bumpmesh/js/threeCompat.js';
+import { refineMask } from './refine.mjs';
 import { buildOutlineWrap, OUTLINE_CUT_STEP_MM } from '../vendor/bumpmesh/js/outlineWrap.js';
 import { MODE_OUTLINE_WRAP } from '../vendor/bumpmesh/js/mapping.js';
 import presets from 'bumpmesh:textures';
-import { buildFaceMask, sourceTolerance, validateFacePicks } from './face-mask.mjs';
+import { addCapFaceWeights, buildFaceMask, sourceTolerance, validateFacePicks } from './face-mask.mjs';
 
 // Pipeline yields are only scheduling hints. The SolidCraft guest uses its
 // own bounded job, and the engine has neither a real clock nor a timer service.
@@ -29,7 +33,7 @@ function boundsOf(positions) {
   };
 }
 
-function packMesh(soup) {
+function packMesh(soup, cornerIds) {
   if (soup.length < 36 || soup.length % 9 || soup.length / 9 > maxTriangles) {
     throw new Error('The result exceeds the SolidCraft triangle budget. Use a coarser mesh resolution.');
   }
@@ -37,9 +41,20 @@ function packMesh(soup) {
   const positions = [];
   const triangles = new Array(soup.length / 3);
   const vertices = new Map();
+  // Repeated corners normally have identical coordinates. Treat the original
+  // ID as a hint only: displacement may split a vertex or weld different IDs.
+  const cached = cornerIds && new Uint16Array(maxVertices);
   let vertexCount = 0;
   for (let i = 0, corner = 0; i < soup.length; i += 3, corner++) {
     const x = soup[i], y = soup[i + 1], z = soup[i + 2];
+    if (cached) {
+      const previous = cached[cornerIds[corner]] - 1;
+      if (previous >= 0 && positions[3 * previous] === x &&
+          positions[3 * previous + 1] === y && positions[3 * previous + 2] === z) {
+        triangles[corner] = previous;
+        continue;
+      }
+    }
     // The engine supplies Float32 positions, so a finite triple has a finite JS sum.
     if (!Number.isFinite(x + y + z)) throw new Error('BumpMesh produced a non-finite vertex.');
     const qx = Math.round(x * 1e6), qy = Math.round(y * 1e6), qz = Math.round(z * 1e6);
@@ -55,13 +70,14 @@ function packMesh(soup) {
       vertices.set(key, vertex);
       positions.push(x, y, z);
     }
+    if (cached) cached[cornerIds[corner]] = vertex + 1;
     triangles[corner] = vertex;
   }
   return { positions, triangles };
 }
 
 async function texture(request) {
-  const { mesh, options, faceWeights } = request;
+  const { mesh, sourceTriangles, options, faceWeights } = request;
   const { width, height, pixels } = presets[options.texture];
   // BumpMesh samples only the red channel. Decode the chosen map once per run.
   const data = new Uint8Array(4 * pixels.length);
@@ -106,8 +122,30 @@ async function texture(request) {
       throw new Error(`${error.message} Choose Cylindrical projection to texture this body.`);
     }
   }
+  // Keep the full upstream pipeline for whole-body work, including its
+  // cap handling. Masks selected in the viewport have a known fixed boundary.
+  if (faceWeights && options.coverage !== 'whole-body') {
+    const needles = collapseNeedleEdges(positions, options.resolution);
+    const input = needles ? remapPipelineInput({ faceWeights }, needles.positions, needles.keep) : { positions, faceWeights };
+    const packed = packMesh(input.positions, needles ? null : sourceTriangles);
+    assertClosed(packed.positions.length / 3, packed.triangles);
+    const refined = refineMask(packed, input.faceWeights, options.resolution, maxVertices, maxTriangles);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(refined.positions, 3));
+    geometry.setAttribute('excludeWeight', new THREE.BufferAttribute(refined.faceWeights, 1));
+    geometry.computeVertexNormals();
+    const vectors = {};
+    for (const [key, { x, y, z }] of Object.entries(bounds)) vectors[key] = new THREE.Vector3(x, y, z);
+    const displaced = applyDisplacement(geometry, { data }, width, height, settings, vectors);
+    const output = displaced.attributes.position.array;
+    if (!output.some((value, i) => value !== refined.positions[i])) {
+      throw new Error('No relief on the selected surfaces. Try a finer resolution or a larger region.');
+    }
+    return { ...packMesh(output, packed.triangles), origin, limited: refined.limited };
+  }
   const result = await runExportPipeline({
-    bounds, positions, faceWeights, mode: 'export', imageData: { data }, imgWidth: width, imgHeight: height,
+    bounds, positions, faceWeights: addCapFaceWeights(positions, faceWeights, settings),
+    mode: 'export', imageData: { data }, imgWidth: width, imgHeight: height,
     settings, regularizeOpts: {
       aspectThreshold: 5, slack: 3, aggressiveSlack: 8, extremeSliverAspect: 8,
       maxNormalDeltaCos: Math.cos(15 * Math.PI / 180), aggressiveNormalDeltaCos: Math.cos(25 * Math.PI / 180), preserveExcluded: true,
@@ -140,13 +178,11 @@ function host(command, params) {
   const name = encoder.encode(command);
   const args = encoder.encode(JSON.stringify(params));
   if (args.length > 1024 * 1024) throw new Error('The mesh exceeds SolidCraft’s transfer limit. Use a coarser mesh resolution.');
-  const packet = new Uint8Array(8 + name.length + args.length);
-  const header = new DataView(packet.buffer);
-  header.setUint32(0, 0x514d4200, true);
-  header.setUint32(4, name.length, true);
-  packet.set(name, 8);
-  packet.set(args, 8 + name.length);
-  if (Javy.IO.writeSync(2, packet) !== packet.length) throw new Error(`Could not send ${command} to SolidCraft.`);
+  const packet = new Uint8Array(4 + name.length + args.length);
+  new DataView(packet.buffer).setUint32(0, name.length, true);
+  packet.set(name, 4);
+  packet.set(args, 4 + name.length);
+  if (bumpmeshCommand(packet) !== 0) throw new Error(`Could not send ${command} to SolidCraft.`);
   const message = readText(0);
   if (!message) throw new Error(`SolidCraft did not reply to ${command}.`);
   const reply = message.slice(1);
@@ -159,11 +195,11 @@ function assertNoIntersections(positions, triangles) {
   // vertices through a host command or doing geometry arithmetic in QuickJS.
   const indexStart = 16 + positions.length * 8;
   const packet = new Uint8Array(indexStart + triangles.length * 4);
-  new Uint32Array(packet.buffer, 0, 4).set([0x414d4200, positions.length / 3, triangles.length / 3, 0]);
+  new Uint32Array(packet.buffer, 0, 4).set([0, positions.length / 3, triangles.length / 3, 0]);
   new Float64Array(packet.buffer, 16, positions.length).set(positions);
   new Uint32Array(packet.buffer, indexStart).set(triangles);
   const verdict = new Uint8Array(1);
-  if (Javy.IO.writeSync(2, packet) !== packet.length || Javy.IO.readSync(0, verdict) !== 1) {
+  if (bumpmeshValidate(packet) !== 0 || Javy.IO.readSync(0, verdict) !== 1) {
     throw new Error('Could not complete the mesh intersection check.');
   }
   if (verdict[0] === 1) throw new Error('The result contains intersecting surfaces. Reduce the relief height or change the texture coverage.');
@@ -178,7 +214,7 @@ function faceQuery(bodies) {
     body.visible ? bytes + 768 + 12 * body.name.length : bytes, 0);
   const batchSize = Math.min(256, Math.floor(512 * 1024 / bytesPerRay));
   let calls = 0;
-  return rays => {
+  function pick(rays) {
     if (batchSize < 1 || calls + Math.ceil(rays.length / batchSize) > 248) {
       throw new Error('Too many visible bodies for CAD face matching. Hide other bodies and try again.');
     }
@@ -189,7 +225,8 @@ function faceQuery(bodies) {
       hits.push(...batch.hits);
     }
     return { hits };
-  };
+  }
+  return { maxRays: batchSize, pick };
 }
 
 const projections = new Map([
@@ -272,17 +309,19 @@ async function apply(parameters) {
   assertClosed(sourceVertexCount, sourceTriangles);
   const { preview } = host('plugin.preview', {});
   const options = {
-    texture: preset, mapping, depth, resolution: preview ? Math.max(1.6, resolution) : resolution,
+    texture: preset, mapping, depth, coverage, resolution: preview ? Math.max(1.6, resolution) : resolution,
     keep_caps: coverage === 'whole-body' && keep_caps,
     spacingU: spacing, spacingV: independent_spacing ? spacing_v : spacing,
     offsetU: offset_u, offsetV: offset_v, rotation: rotation % 360,
   };
-  const mask = { coverage, picks: include_faces, excludedPicks: exclude_faces, angle: fill_angle };
-  const faceWeights = coverage !== 'whole-body' || (depth > 0 && exclude_faces.length)
+  // Zero depth copies the original positions, but supplied CAD references
+  // must still belong to this body.
+  const mask = { coverage, picks: include_faces, excludedPicks: exclude_faces, angle: fill_angle, depth };
+  const faceWeights = coverage !== 'whole-body' || exclude_faces.length
     ? buildFaceMask(source, mask, faceQuery(before.bodies)) : null;
   const mesh = depth === 0
     ? { positions: source.positions.flat(), triangles: sourceTriangles }
-    : await texture({ mesh: source, options, faceWeights });
+    : await texture({ mesh: source, sourceTriangles, options, faceWeights });
   const vertexCount = mesh.positions.length / 3;
   if (depth !== 0) assertClosed(vertexCount, mesh.triangles);
   if (!preview) assertNoIntersections(mesh.positions, mesh.triangles);
@@ -294,14 +333,16 @@ async function apply(parameters) {
   let name = base;
   for (let suffix = 2; names.has(name); suffix++) name = `${base} ${suffix}`;
   const added = host('timeline.add', { feature: {
-    type: 'mesh_import', component: 0, name, body_names: [name], file: 'Generated by BumpMesh',
+    type: 'mesh_import', component: 0, name: mesh.limited ? `${name} (mesh limit reached)` : name,
+    body_names: [name], file: 'Generated by BumpMesh',
     meshes: [{ name, positions: mesh.positions, triangles: mesh.triangles }],
   }});
   if (added.error) throw new Error(added.error);
   const after = host('document.inspect', inspectOptions);
   const outputs = after.bodies.filter(item => item.feature === added.feature);
   if (outputs.length !== 1) throw new Error('SolidCraft did not create exactly one textured body.');
-  return { feature: added.feature, name: outputs[0].name, vertices: vertexCount, triangles: mesh.triangles.length / 3, preview };
+  return { feature: added.feature, name: outputs[0].name, vertices: vertexCount, triangles: mesh.triangles.length / 3, preview,
+    ...(mesh.limited ? { resolution_limited: true } : {}) };
 }
 
 function send(fd, text) {

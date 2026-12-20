@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const revision = 'a2f8db6af96ecbec21e5861ccba673519f91b59e';
+const revision = 'fd50bdc466fddccbd2f64f92783e5634a6d0c990';
 const checkout = process.argv[2];
 if (!checkout) throw new Error(`Pass a BumpMesh checkout containing ${revision}`);
 

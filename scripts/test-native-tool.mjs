@@ -131,6 +131,18 @@ try {
   assert(invalid.isError && JSON.stringify(invalid.content).includes('spacing_v'), 'MCP accepted zero tile height.');
   const wrongFace = await call(name, { ...options, exclude_faces: [{ type: 'face', body: 'Other', index: wall.index }] });
   assert(wrongFace.isError && JSON.stringify(wrongFace.content).includes('selected for texturing'), 'MCP accepted a face from another body.');
+  const allFaces = faces.map(({ index }) => ({ type: 'face', body: 'Body1', index }));
+  const empty = await call(name, { ...options, exclude_faces: allFaces });
+  assert(empty.isError && /all surfaces are excluded/i.test(JSON.stringify(empty.content)),
+    'Whole-body texturing with every face excluded silently baked a smooth copy.');
+  const missingFace = { ...allFaces[0], index: Math.max(...faces.map(f => f.index)) + 1 };
+  const staleCopy = await call(name, { ...options, depth: 0, exclude_faces: [missingFace] });
+  assert(staleCopy.isError && /face is missing/i.test(JSON.stringify(staleCopy.content)),
+    'Zero depth accepted an obsolete CAD reference.');
+  assert.deepEqual(await bodies(), ['Body1']);
+  const copy = resultOf(await call(name, { ...options, depth: 0, exclude_faces: allFaces }));
+  assert.equal(copy.result.name, 'Textured Body1');
+  await execute('edit.undo');
   assert.deepEqual(await bodies(), ['Body1']);
   const { result } = resultOf(await call(name, options));
   assert.equal(result.name, 'Textured Body1');
@@ -146,12 +158,18 @@ try {
   const missingSurface = await call(name, selected);
   assert(missingSurface.isError && /include_faces|surface/i.test(JSON.stringify(missingSurface.content)));
   const fill = { ...selected, coverage: 'connected-fill', include_faces: [topPick] };
-  const invalidSeed = await call(name, { ...fill, include_faces: [{ ...topPick, point: [1000, 1000, 1000] }] });
-  assert(invalidSeed.isError && /fill point/i.test(JSON.stringify(invalidSeed.content)));
-  const mismatchedSeed = await call(name, { ...fill, exclude_faces: [], include_faces: [{ ...topPick, point: wall.point }] });
-  assert(mismatchedSeed.isError && /fill point does not match the selected face/i.test(JSON.stringify(mismatchedSeed.content)),
-    'Connected fill accepted a point from a different face.');
   const inconsistent = { ...topPick, point: wall.point };
+  for (const exclude_faces of [[], options.exclude_faces]) {
+    const outside = { ...topPick, point: [1000, 1000, 1000] };
+    const invalidSeed = await call(name, { ...fill, exclude_faces, include_faces: [outside] });
+    assert(invalidSeed.isError && /fill point no longer lies on the selected body/i.test(JSON.stringify(invalidSeed.content)),
+      'Connected fill did not identify an off-body point.');
+    for (const seed of [inconsistent, { ...topPick, index: missingFace.index }]) {
+      const reply = await call(name, { ...fill, exclude_faces, include_faces: [seed] });
+      assert(reply.isError && /fill point does not match the selected face/i.test(JSON.stringify(reply.content)),
+        'Connected fill did not identify a mismatched point on the body.');
+    }
+  }
   for (const invalidMask of [
     { ...selected, include_faces: [inconsistent] },
     { ...options, exclude_faces: [inconsistent] },
@@ -197,17 +215,25 @@ try {
   const bottomPanel = panelFaces.find(face => face.plane_normal?.[2] < -0.99);
   const panelOptions = { ...selected, body: [{ type: 'body', name: panel }], exclude_faces: [], depth: 0.01, spacing: 2 };
   const wrongCap = { type: 'face', body: panel, index: topPanel.index, point: bottomPanel.point };
+  const rightCap = { ...wrongCap, point: topPanel.point };
+  // The last pick must be checked against its own rays, even across a
+  // batch boundary and when all the picks refer to the same face ID.
+  const staleLast = [...Array(66).fill(rightCap), wrongCap];
   const beforePanel = await bodies();
   for (const invalidMask of [
     { ...panelOptions, include_faces: [wrongCap] },
+    { ...panelOptions, include_faces: staleLast },
     { ...panelOptions, coverage: 'whole-body', exclude_faces: [wrongCap] },
   ]) {
     const reply = await call(name, invalidMask);
     assert(reply.isError && /pick point does not match the selected CAD face/i.test(JSON.stringify(reply.content)),
       'An exact CAD mask accepted a point from the opposite thin cap.');
   }
+  const staleFill = await call(name, { ...panelOptions, coverage: 'connected-fill', include_faces: staleLast });
+  assert(staleFill.isError && /fill point does not match the selected face/i.test(JSON.stringify(staleFill.content)),
+    'Connected fill accepted a later point on the wrong side of a thin wall.');
   assert.deepEqual(await bodies(), beforePanel);
-  const thinMesh = await compareMesh({ ...panelOptions, include_faces: [{ ...wrongCap, point: topPanel.point }] });
+  const thinMesh = await compareMesh({ ...panelOptions, include_faces: [rightCap] });
   assert(thinMesh.positions.some(([, , z]) => z > 0.043), 'BumpMesh rejected or lost a valid thin cap pick.');
 
   const slot = narrowSlot();

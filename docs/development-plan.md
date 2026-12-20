@@ -51,7 +51,7 @@ The Rust toolchain, dependencies, and WIT declarations are pinned. The plugin gr
 
 ### BumpMesh engine integration
 
-The engine experiment bundles upstream JavaScript with Javy. The necessary runtime and its private in-memory streams share a single core WebAssembly memory. The final component imports only SolidCraft’s command, type, and control interfaces. The native form supplies the selected body, bundled heightmap, projection, tile spacing, amplitude, mesh resolution, and cap mask. Its generated body enters the normal feature history and exporters.
+The build compiles upstream JavaScript to QuickJS bytecode in a local WebAssembly instance using Javy’s plugin API. The packaged runtime embeds that bytecode. Dedicated bindings carry commands and validation requests, while stderr carries only diagnostics. The runtime and its private in-memory streams share a single core WebAssembly memory. The final component imports only SolidCraft’s command, type, and control interfaces. The native form supplies the selected body, bundled heightmap, projection, tile spacing, amplitude, mesh resolution, and cap mask. Its generated body enters the normal feature history and exporters.
 
 #### Windows reference workflow
 

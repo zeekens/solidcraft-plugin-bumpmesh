@@ -3,7 +3,11 @@
 export const sourceTolerance = 0.05;
 const hitTolerance = 1.1 * sourceTolerance;
 const rayOffset = 1.3 * sourceTolerance;
-const triangleBatch = 128;
+const raysPerPoint = 4;
+
+// Keep complete groups of rays together within the host's reply budget.
+// In very crowded scenes the host adapter can still split a single group.
+const batchSize = (query, rays) => Math.max(1, Math.floor(query.maxRays / rays));
 
 export function validateFacePicks(picks, bodyName, label) {
   if (!Array.isArray(picks) || picks.length > 128) throw new Error(`Pick up to 128 faces in ${label}.`);
@@ -41,7 +45,7 @@ function matchingFace({ center, normal }, forward, reverse, body) {
   return face;
 }
 
-function faceHits(frames, body, pickRays) {
+function faceHits(frames, body, query) {
   const rays = [];
   for (const { center, normal } of frames) {
     // Cast from both sides of the chord. A valid hit must be close to the chord
@@ -50,17 +54,19 @@ function faceHits(frames, body, pickRays) {
       rays.push({ origin: center.map((coord, axis) => coord + sign * rayOffset * normal[axis]), dir: normal.map(n => -sign * n) });
     }
   }
-  const { hits } = pickRays(rays);
+  const { hits } = query.pick(rays);
   return frames.map((frame, index) => matchingFace(frame, hits[2 * index], hits[2 * index + 1], body));
 }
 
-function assignCadFaces(mesh, requested, pickRays) {
+function assignCadFaces(mesh, requested, query, fillFrames) {
   const { positions, triangles, body } = mesh;
-  const assigned = new Uint32Array(triangles.length);
+  const triangleBatch = batchSize(query, 2);
+  const assigned = new Array(triangles.length);
   const outstanding = new Set(requested);
   for (let start = 0; start < triangles.length; start += triangleBatch) {
-    const frames = triangles.slice(start, start + triangleBatch).map(triangle => triangleFrame(positions, triangle));
-    const hits = faceHits(frames, body, pickRays);
+    const frames = fillFrames ? fillFrames.slice(start, start + triangleBatch)
+      : triangles.slice(start, start + triangleBatch).map(triangle => triangleFrame(positions, triangle));
+    const hits = faceHits(frames, body, query);
     for (let i = 0; i < frames.length; i++) {
       const face = hits[i];
       if (face === undefined) throw new Error('SolidCraft could not match the mesh to its CAD faces reliably. Use Connected fill or clear the CAD face picks.');
@@ -93,18 +99,35 @@ function distanceSquared(point, corners, normal) {
   return inside ? dot(sub(point, corners[0]), normal) ** 2 : closestEdge;
 }
 
-function exactPointMatches({ point, index }, normal, body, pickRays) {
+// SolidCraft's viewport ray can end on a display chord (body diagonal / 1000).
+// model.mesh uses a different, fixed tolerance. Allow the display error only
+// for the pick, never for assigning a triangle to a CAD face.
+function pickTolerance(positions) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const p of positions) {
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], p[i]);
+      max[i] = Math.max(max[i], p[i]);
+    }
+  }
+  const diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  return Math.max(hitTolerance, Math.min(0.25, 1.1 * diagonal / 1000));
+}
+
+function appendPointRays(rays, point, normal, tolerance) {
   // The actual picked face can be closer than this face's tessellation,
   // particularly across a thin wall. Compare native hits at the pick point.
-  const rays = [];
-  for (const offset of [1e-4, rayOffset]) {
+  for (const offset of [1e-4, Math.max(rayOffset, tolerance * 1.2)]) {
     for (const sign of [-1, 1]) {
       rays.push({ origin: point.map((value, axis) => value + sign * offset * normal[axis]), dir: normal.map(n => -sign * n) });
     }
   }
+}
+
+function exactPointMatches({ point, index }, body, hits, start, tolerance) {
   let nearest = Infinity, expected = Infinity;
-  for (const ray of pickRays(rays).hits) {
-    for (const hit of ray) {
+  for (let i = start; i < start + raysPerPoint; i++) {
+    for (const hit of hits[i]) {
       if (hit.body !== body || !Number.isSafeInteger(hit.face)) continue;
       const distance = Math.hypot(hit.point[0] - point[0], hit.point[1] - point[1], hit.point[2] - point[2]);
       nearest = Math.min(nearest, distance);
@@ -112,46 +135,106 @@ function exactPointMatches({ point, index }, normal, body, pickRays) {
     }
   }
   // Equal-distance faces are possible along a shared CAD edge.
-  return expected <= hitTolerance && expected <= nearest + 1e-7;
+  return expected <= tolerance && expected <= nearest + 1e-7;
 }
 
-function seedTriangle(pick, { body, positions, triangles }, frames, ownership, pickRays) {
-  const { point } = pick;
-  if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
-    throw new Error('Pick a point inside each surface to fill.');
-  }
-  const candidates = [];
-  const limit = hitTolerance ** 2;
-  for (let index = 0; index < triangles.length; index++) {
-    const [a, b, c] = triangles[index].map(vertex => positions[vertex]);
-    if (point.some((value, axis) => value < Math.min(a[axis], b[axis], c[axis]) - hitTolerance ||
-        value > Math.max(a[axis], b[axis], c[axis]) + hitTolerance)) continue;
-    const normal = frames?.[index].normal ?? triangleFrame(positions, triangles[index]).normal;
+function pickError(pick, message, exact) {
+  return new Error(exact
+    ? `The pick point does not match the selected CAD face (index ${pick.index}). Pick the face again.`
+    : message);
+}
+
+const mismatch = 'The fill point does not match the selected face. Pick the surface again.';
+
+function nearestTriangle(point, { positions, triangles }, frames, indices, tolerance, alternatives) {
+  const limit = tolerance ** 2;
+  let nearest;
+  const count = indices ? indices.length : triangles.length;
+  scan: for (let i = 0; i < count; i++) {
+    const index = indices ? indices[i] : i;
+    const triangle = triangles[index];
+    const a = positions[triangle[0]], b = positions[triangle[1]], c = positions[triangle[2]];
+    for (let axis = 0; axis < 3; axis++) {
+      if (point[axis] < Math.min(a[axis], b[axis], c[axis]) - tolerance ||
+          point[axis] > Math.max(a[axis], b[axis], c[axis]) + tolerance) continue scan;
+    }
+    const normal = frames?.[index].normal ?? triangleFrame(positions, triangle).normal;
     const distance = distanceSquared(point, [a, b, c], normal);
-    if (distance <= limit) candidates.push({ index, distance });
-  }
-  if (!candidates.length) throw new Error('The fill point no longer lies on the selected body. Pick the surface again.');
-  candidates.sort((a, b) => a.distance - b.distance);
-  // CAD chords can lie behind a nearer neighboring triangle on a thin part.
-  // Check the face reference before committing to a seed. Imported meshes use
-  // one face index across all their triangles and still resolve by proximity.
-  for (let start = 0; start < candidates.length; start += triangleBatch) {
-    const batch = candidates.slice(start, start + triangleBatch);
-    const faces = ownership ? batch.map(({ index }) => ownership[index]) : faceHits(batch.map(({ index }) => frames[index]), body, pickRays);
-    const found = faces.indexOf(pick.index);
-    if (found >= 0) {
-      const index = batch[found].index;
-      const normal = frames?.[index].normal ?? triangleFrame(positions, triangles[index]).normal;
-      if (exactPointMatches(pick, normal, body, pickRays)) return index;
-      break;
+    if (distance <= limit) {
+      if (alternatives) alternatives.push({ index, distance, normal });
+      if (!nearest || distance < nearest.distance) nearest = { index, distance, normal };
     }
   }
-  throw new Error('The fill point does not match the selected face. Pick the surface again.');
+  return nearest;
 }
 
-function floodConnected(mesh, picks, angle, blocked, ownership, pickRays) {
+function locatePick(pick, mesh, frames, indices, tolerance) {
+  const { point } = pick;
+  if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
+    throw pickError(pick, 'Pick a point inside each surface to fill.', !frames);
+  }
+  const nearest = nearestTriangle(point, mesh, frames, indices, tolerance);
+  if (nearest) return nearest;
+  // With exclusions, fill searches only the requested CAD face. On a miss,
+  // distinguish a stale face reference from a point outside the entire body.
+  if (frames && indices && nearestTriangle(point, mesh, frames, null, tolerance)) {
+    throw new Error(mismatch);
+  }
+  throw pickError(pick, 'The fill point no longer lies on the selected body. Pick the surface again.', !frames);
+}
+
+function findMatchingNeighbor(pick, mesh, frames, query, tolerance) {
+  // CAD chords can lie behind a nearer neighboring triangle on a thin part.
+  // Only collect the full candidate list for one ambiguous seed at a time.
+  const candidates = [];
+  nearestTriangle(pick.point, mesh, frames, null, tolerance, candidates);
+  candidates.sort((a, b) => a.distance - b.distance);
+  const triangleBatch = batchSize(query, 2);
+  for (let start = 1; start < candidates.length; start += triangleBatch) {
+    const batch = candidates.slice(start, start + triangleBatch);
+    const faces = faceHits(batch.map(({ index }) => frames[index]), mesh.body, query);
+    const found = faces.indexOf(pick.index);
+    if (found >= 0) return batch[found];
+  }
+  throw new Error(mismatch);
+}
+
+function validatePoints(picks, mesh, frames, ownership, query, tolerance) {
+  if (!picks.length) return [];
+  const byFace = new Map();
+  if (ownership) {
+    for (const pick of picks) byFace.set(pick.index, []);
+    for (let i = 0; i < ownership.length; i++) byFace.get(ownership[i])?.push(i);
+  }
+  // Keep the four native probes for every point, including repeated face IDs.
+  // One host call per point would exhaust the call budget on a full fill list.
+  const seeds = [];
+  const pointBatch = batchSize(query, raysPerPoint);
+  for (let start = 0; start < picks.length; start += pointBatch) {
+    const batch = picks.slice(start, start + pointBatch);
+    const nearest = batch.map(pick => locatePick(pick, mesh, frames, byFace.get(pick.index), tolerance));
+    // Connected fill without exclusions has no full CAD ownership map.
+    const faces = ownership ? null : faceHits(nearest.map(({ index }) => frames[index]), mesh.body, query);
+    const rays = [];
+    for (let i = 0; i < batch.length; i++) {
+      const pick = batch[i];
+      const { index, normal } = faces && faces[i] !== pick.index
+        ? findMatchingNeighbor(pick, mesh, frames, query, tolerance) : nearest[i];
+      seeds.push(index);
+      appendPointRays(rays, pick.point, normal, tolerance);
+    }
+    const { hits } = query.pick(rays);
+    for (let i = 0; i < batch.length; i++) {
+      if (!exactPointMatches(batch[i], mesh.body, hits, i * raysPerPoint, tolerance)) {
+        throw pickError(batch[i], mismatch, !frames);
+      }
+    }
+  }
+  return seeds;
+}
+
+function floodConnected(mesh, frames, seeds, angle, blocked) {
   const { positions, triangles } = mesh;
-  const frames = triangles.map(triangle => triangleFrame(positions, triangle));
   const minDot = Math.cos(angle * Math.PI / 180) - 1e-12;
   const neighbors = Array.from({ length: triangles.length }, () => []);
   const edges = new Map();
@@ -171,8 +254,7 @@ function floodConnected(mesh, picks, angle, blocked, ownership, pickRays) {
   }
   const included = new Uint8Array(triangles.length);
   const queue = [];
-  for (const pick of picks) {
-    const seed = seedTriangle(pick, mesh, frames, ownership, pickRays);
+  for (const seed of seeds) {
     if (blocked[seed]) throw new Error('A fill point is on an excluded face. Pick another point or remove the exclusion.');
     if (included[seed]) continue;
     included[seed] = 1;
@@ -188,25 +270,43 @@ function floodConnected(mesh, picks, angle, blocked, ownership, pickRays) {
   return included;
 }
 
-export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle }, pickRays) {
+// Match BumpMesh's buildCombinedFaceWeights on the same Float32 triangle
+// positions the export pipeline receives. Keep any earlier CAD exclusions.
+export function addCapFaceWeights(positions, faceWeights, { bottomAngleLimit, topAngleLimit }) {
+  if (bottomAngleLimit <= 0 && topAngleLimit <= 0) return faceWeights;
+  const weights = faceWeights ?? new Float32Array(positions.length / 3);
+  for (let i = 0; i < positions.length; i += 9) {
+    const corner = i / 3;
+    if (weights[corner] > 0.99) continue;
+    const ax = positions[i], ay = positions[i + 1], az = positions[i + 2];
+    const ux = positions[i + 3] - ax, uy = positions[i + 4] - ay, uz = positions[i + 5] - az;
+    const vx = positions[i + 6] - ax, vy = positions[i + 7] - ay, vz = positions[i + 8] - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const area = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    const normalZ = area > 1e-12 ? nz / area : 0;
+    const limit = normalZ < 0 ? bottomAngleLimit : topAngleLimit;
+    const angle = Math.acos(Math.abs(normalZ)) * (180 / Math.PI);
+    if (limit > 0 && angle <= limit) weights.fill(1, corner, corner + 3);
+  }
+  return weights;
+}
+
+export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle, depth }, query) {
+  const tolerance = pickTolerance(mesh.positions);
   const exactPicks = coverage === 'selected-surfaces' ? picks : [];
   const pickedFaces = new Set(exactPicks.map(pick => pick.index));
   const excluded = new Set(excludedPicks.map(pick => pick.index));
   const requestedFaces = new Set([...pickedFaces, ...excluded]);
-  const ownership = requestedFaces.size ? assignCadFaces(mesh, requestedFaces, pickRays) : null;
-  for (const pick of [...exactPicks, ...excludedPicks]) {
-    if (!Object.hasOwn(pick, 'point')) continue;
-    try {
-      seedTriangle(pick, mesh, null, ownership, pickRays);
-    } catch (error) {
-      throw new Error('The pick point does not match the selected CAD face. Pick the face again.', { cause: error });
-    }
-  }
+  const frames = coverage === 'connected-fill' ? mesh.triangles.map(triangle => triangleFrame(mesh.positions, triangle)) : null;
+  const ownership = requestedFaces.size ? assignCadFaces(mesh, requestedFaces, query, frames) : null;
+  const points = [...exactPicks, ...excludedPicks].filter(pick => Object.hasOwn(pick, 'point'));
+  validatePoints(points, mesh, null, ownership, query, tolerance);
   const blocked = new Uint8Array(mesh.triangles.length);
   if (excluded.size) {
     for (let index = 0; index < blocked.length; index++) blocked[index] = excluded.has(ownership[index]);
   }
-  const filled = coverage === 'connected-fill' ? floodConnected(mesh, picks, angle, blocked, ownership, pickRays) : null;
+  const seeds = frames && validatePoints(picks, mesh, frames, ownership, query, tolerance);
+  const filled = seeds && floodConnected(mesh, frames, seeds, angle, blocked);
   const weights = new Float32Array(mesh.triangles.length * 3);
   let active = 0;
   for (let index = 0; index < blocked.length; index++) {
@@ -214,6 +314,9 @@ export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle }, p
     if (selected && !blocked[index]) active++;
     else weights.fill(1, index * 3, index * 3 + 3);
   }
-  if (coverage !== 'whole-body' && !active) throw new Error('Pick at least one surface that is not excluded.');
+  if (!active) {
+    if (coverage !== 'whole-body') throw new Error('Pick at least one surface that is not excluded.');
+    if (depth !== 0) throw new Error('All surfaces are excluded. Remove at least one face from the exclusions.');
+  }
   return weights;
 }

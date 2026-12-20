@@ -5,7 +5,7 @@ import { PNG } from 'pngjs';
 
 const upstream = process.argv[2];
 if (!upstream) throw new Error('Pass the local BumpMesh source checkout.');
-const revision = 'a2f8db6af96ecbec21e5861ccba673519f91b59e';
+const revision = 'fd50bdc466fddccbd2f64f92783e5634a6d0c990';
 const output = new URL('../vendor/bumpmesh/catalog/', import.meta.url);
 const readSource = path => execFileSync('git', ['--no-replace-objects', '-C', upstream, 'show', `${revision}:${path}`], { maxBuffer: 32 << 20 });
 const entries = readSource('js/presetTextures.js').toString('utf8').match(/const IMAGE_PRESETS = \[([\s\S]*?)\n\];/)?.[1];

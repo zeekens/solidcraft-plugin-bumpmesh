@@ -14,6 +14,7 @@
   (global $cursor (mut i32) (i32.const 0))
   (global $output (mut i32) (i32.const 0))
   (global $output-length (mut i32) (i32.const 0))
+  (global $failed (mut i32) (i32.const 0))
   (global $error (mut i32) (i32.const 0))
   (global $error-length (mut i32) (i32.const 0))
   (global $host-return (mut i32) (i32.const 0))
@@ -42,12 +43,13 @@
     (global.set $cursor (i32.const 0))
     (global.set $output-length (i32.const 0))
     (global.set $error-length (i32.const 0))
+    (global.set $failed (i32.const 0))
     (if (i32.eqz (call $cancelled)) (then (call $start)))
     (if (call $cancelled) (then
       (i32.store8 (local.get $answer) (i32.const 1))
       (i32.store8 offset=4 (local.get $answer) (i32.const 6))
       (return (local.get $answer))))
-    (if (i32.eqz (global.get $output-length)) (then
+    (if (i32.or (global.get $failed) (i32.eqz (global.get $output-length))) (then
       (local.set $field (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (i32.const 8)))
       (i64.store (local.get $field) (i64.const 0x0065727574786574)) ;; "texture"
       (i32.store8 (local.get $answer) (i32.const 1))
@@ -89,15 +91,15 @@
     (global.set $reply-length (i32.add (global.get $reply-length) (i32.const 1)))
     (global.set $read-reply (i32.const 1)))
 
-  (func $validate-mesh (param $packet i32) (param $size i32) (result i32)
+  (func $validate-mesh (export "bumpmesh_validate") (param $packet i32) (param $size i32) (result i32)
     (local $input i32) (local $workspace i32) (local $status i32)
     ;; 16-byte header, 8,192 f64 triples, 16,384 u32 triples at most.
     (if (i32.or (i32.lt_u (local.get $size) (i32.const 16))
                 (i32.gt_u (local.get $size) (i32.const 393232))) (then (return (i32.const 28))))
     (local.set $input (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (local.get $size)))
-    (local.set $workspace (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (call $mesh-workspace-size)))
     (global.set $mesh-stack (i32.add (i32.const 262144)
       (call $alloc (i32.const 0) (i32.const 0) (i32.const 16) (i32.const 262144))))
+    (local.set $workspace (call $alloc (i32.const 0) (i32.const 0) (i32.const 8) (call $mesh-workspace-size)))
     (memory.copy (local.get $input) (local.get $packet) (local.get $size))
     (local.set $status (call $check-mesh (local.get $input) (local.get $size) (local.get $workspace)))
     (i32.store8 (global.get $reply-buffer) (local.get $status))
@@ -106,7 +108,7 @@
     (global.set $read-reply (i32.const 1))
     (i32.const 0))
 
-  (func $host-call (param $packet i32) (param $size i32) (result i32)
+  (func $host-call (export "bumpmesh_command") (param $packet i32) (param $size i32) (result i32)
     (local $name-size i32) (local $record i32) (local $tag i32)
     (if (i32.lt_u (local.get $size) (i32.const 5)) (then (return (i32.const 28))))
     (local.set $name-size (i32.load align=1 (local.get $packet)))
@@ -150,7 +152,10 @@
     (i64.store (local.get $time) (i64.const 0))
     (i32.const 0))
   ;; The runtime has no source of entropy and no preopened directories.
-  (func (export "random_get") (param i32 i32) (result i32) (i32.const 52))
+  ;; Rust initializes internal hash tables at startup. Fixed seed only, never for cryptography.
+  (func (export "random_get") (param $ptr i32) (param $size i32) (result i32)
+    (memory.fill (local.get $ptr) (i32.const 0) (local.get $size))
+    (i32.const 0))
   (func (export "fd_prestat_get") (param i32 i32) (result i32) (i32.const 8))
   (func (export "fd_prestat_dir_name") (param i32 i32 i32) (result i32) (i32.const 8))
   (func (export "fd_close") (param $fd i32) (result i32)
@@ -189,19 +194,8 @@
     (i32.const 0))
 
   (func (export "fd_write") (param $fd i32) (param $iov i32) (param $count i32) (param $total i32) (result i32)
-    (local $index i32) (local $written i32) (local $length i32) (local $entry i32) (local $status i32)
-    (if (i32.and (i32.eq (local.get $fd) (i32.const 2)) (i32.eq (local.get $count) (i32.const 1))) (then
-      (local.set $length (i32.load offset=4 (local.get $iov)))
-      (if (i32.ge_u (local.get $length) (i32.const 9)) (then
-        (local.set $entry (i32.load (local.get $iov)))
-        (if (i32.eq (i32.load align=1 (local.get $entry)) (i32.const 0x414d4200)) (then
-          (local.set $status (call $validate-mesh (local.get $entry) (local.get $length)))
-          (if (i32.eqz (local.get $status)) (then (i32.store (local.get $total) (local.get $length))))
-          (return (local.get $status))))
-        (if (i32.eq (i32.load align=1 (local.get $entry)) (i32.const 0x514d4200)) (then
-          (local.set $status (call $host-call (i32.add (local.get $entry) (i32.const 4)) (i32.sub (local.get $length) (i32.const 4))))
-          (if (i32.eqz (local.get $status)) (then (i32.store (local.get $total) (local.get $length))))
-          (return (local.get $status))))))))
+    (local $index i32) (local $written i32) (local $length i32) (local $entry i32)
+    ;; stderr is exclusively diagnostic. Any error defeats partial stdout.
     (if (i32.and (i32.ne (local.get $fd) (i32.const 1)) (i32.ne (local.get $fd) (i32.const 2)))
       (then (return (i32.const 8))))
     (block $done (loop $next
@@ -210,10 +204,11 @@
       (local.set $length (i32.load offset=4 (local.get $entry)))
       (if (i32.eq (local.get $fd) (i32.const 1)) (then
         (if (i32.gt_u (local.get $length) (i32.sub (i32.const 1048576) (global.get $output-length)))
-          (then (return (i32.const 27))))
+          (then (global.set $failed (i32.const 1)) (return (i32.const 27))))
         (memory.copy (i32.add (global.get $output) (global.get $output-length)) (i32.load (local.get $entry)) (local.get $length))
         (global.set $output-length (i32.add (global.get $output-length) (local.get $length))))
       (else
+        (if (local.get $length) (then (global.set $failed (i32.const 1))))
         (if (i32.le_u (local.get $length) (i32.sub (i32.const 4096) (global.get $error-length))) (then
           (memory.copy (i32.add (global.get $error) (global.get $error-length)) (i32.load (local.get $entry)) (local.get $length))
           (global.set $error-length (i32.add (global.get $error-length) (local.get $length)))))))

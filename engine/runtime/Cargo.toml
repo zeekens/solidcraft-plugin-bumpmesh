@@ -1,0 +1,26 @@
+[package]
+name = "bumpmesh-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+
+[lib]
+path = "runtime.rs"
+crate-type = ["cdylib"]
+
+[features]
+compiler = []
+
+# Keep path dependencies under this root so Cargo computes relative package
+# identities in fresh build directories. Javy owns its own workspace metadata.
+[workspace]
+exclude = ["javy"]
+
+[dependencies]
+javy-plugin-api = { path = "javy/crates/plugin-api" }
+
+[profile.release]
+panic = "abort"
+strip = "symbols"
+codegen-units = 1
