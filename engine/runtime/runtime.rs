@@ -3,7 +3,7 @@ use javy_plugin_api::{
     Config,
     javy::{
         Runtime,
-        quickjs::{TypedArray, prelude::Func},
+        quickjs::{Function, Object, TypedArray, prelude::Func},
     },
 };
 
@@ -29,6 +29,17 @@ fn request(data: TypedArray<'_, u8>, send: unsafe extern "C" fn(*const u8, usize
 fn bind(runtime: Runtime) -> Runtime {
     runtime.context().with(|ctx| {
         let globals = ctx.globals();
+        // Three.js uses warn as well as error. Neither can write to the
+        // streams reserved for the plugin response or a thrown error.
+        let console: Object<'_> = globals.get("console").unwrap();
+        let error: Function<'_> = console.get("error").unwrap();
+        console.set("warn", error).unwrap();
+
+        // The build-time sandbox forbids fd_write. Exercise the same console
+        // setup the runtime will use so forwarding a log would fail the build.
+        #[cfg(feature = "compiler")]
+        ctx.eval::<(), _>("console.log('log'); console.warn('warn'); console.error('error');")
+            .unwrap();
         globals
             .set(
                 "bumpmeshCommand",
@@ -51,7 +62,11 @@ pub extern "C" fn start() {
         || {
             let mut config = Config::default();
             config.event_loop(true);
-            config.text_encoding(true).javy_stream_io(true);
+            config
+                .text_encoding(true)
+                .javy_stream_io(true)
+                .log_stream(Box::new(std::io::sink()))
+                .err_stream(Box::new(std::io::sink()));
             config
         },
         bind,

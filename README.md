@@ -2,7 +2,7 @@
 
 Add physical surface relief to a solid or a closed mesh. The plugin runs BumpMesh locally inside SolidCraft, previews the result, and bakes a separate mesh for STL or 3MF export. It includes 101 texture presets with thumbnails.
 
-**Windows x64** · Requires SolidCraft 0.53.0 or newer. Version 0.7.0 embeds BumpMesh 1.5.5 and was tested with SolidCraft 0.67.0.
+**Windows x64** · Requires SolidCraft 0.53.0 or newer. Version 0.7.0 embeds BumpMesh 1.5.5 and was tested with SolidCraft 0.53.0 and 0.68.0.
 
 ## Install
 
