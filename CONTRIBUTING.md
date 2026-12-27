@@ -14,3 +14,27 @@ Treat every branch and tag as eligible for eventual public release. Use small co
 - Before any public mirror or release, scan the committed history and refs being published, the working tree, and unpacked release artifacts. Review scanner findings without echoing secret values. Audit for private URLs and machine paths separately from the secret scan.
 - If a credential enters Git, stop publication, revoke or rotate the credential, and review the affected refs. Remove sensitive content from the history and artifacts that would be published before syncing. Coordinate any rewrite of shared history with the repository owners.
 - Keep publication and signing credentials in protected release automation with narrowly scoped access. Ordinary tests and builds use synthetic data and need no deployment credentials.
+
+## Build and test on Windows
+
+Install Git, Node.js, Rust through `rustup`, and Visual Studio Build Tools with **Desktop development with C++**. Use the SolidCraft CLI for the tests and download `wasm-tools` 1.263.0 for Windows x64. The build compiles QuickJS bytecode and the plugin with the same pinned Javy runtime and a checksum-verified WASI SDK. [Javy source](https://github.com/bytecodealliance/javy/tree/702f93bdcf6bfd3b6b9b47866889eb7a73d6bfd2) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
+
+```powershell
+npm ci --prefix engine --ignore-scripts
+& .\scripts\build.ps1
+& .\scripts\test-windows.ps1
+```
+
+If the tools are outside `PATH`, pass `-WasmToolsPath` to the build and `-SolidCraftCliPath` to the tests. The build also accepts a clean checkout at the pinned revision through `-JavySourcePath` and a previously downloaded WASI SDK archive through `-WasiSdkArchive`.
+
+For a release, build the same commit in two clean directories with matching Windows, PowerShell, Node and toolchain versions. Include `engine/runtime/Cargo.lock` alongside the root Cargo lockfile and `engine/package-lock.json` in dependency scans. From the first build, compare the intermediate engine, final component and archive against the second build, then test the exact ZIP you intend to distribute.
+
+```powershell
+$other = '..\second-build\target'
+$version = (Get-Content 'plugin/solidcraft-bumpmesh/plugin.json' -Raw | ConvertFrom-Json).version
+foreach ($file in 'bumpmesh-engine.wasm', 'plugin/solidcraft-bumpmesh/solidcraft-bumpmesh.wasm', "solidcraft-bumpmesh-$version.zip") {
+    $first = (Get-FileHash -LiteralPath "target/$file" -ErrorAction Stop).Hash
+    if ($first -ne (Get-FileHash -LiteralPath "$other/$file" -ErrorAction Stop).Hash) { throw "Build mismatch in $file" }
+    "$first  $file"
+}
+```
