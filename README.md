@@ -2,6 +2,8 @@
 
 Turn a smooth surface into printable relief with 101 textures. BumpMesh runs locally in SolidCraft and creates a separate mesh, so you can keep the original body.
 
+**[AI agents](#for-agents)** can use SolidCraft’s built-in MCP integration to select surfaces, apply textures and bake printable meshes automatically.
+
 ## Install on Windows x64
 
 Download the plugin ZIP from the [latest release](https://github.com/zeekens/solidcraft-plugin-bumpmesh/releases/latest). In SolidCraft, open **Preferences → Plugins → Install plugin…**, select the ZIP and review the package before installing.
