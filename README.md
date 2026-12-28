@@ -47,4 +47,4 @@ Review the package and permissions. Repeat the call with the same `url`, replaci
 
 ## Tested against
 
-[SolidCraft 0.74.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.74.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)
+[SolidCraft 0.75.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.75.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)
