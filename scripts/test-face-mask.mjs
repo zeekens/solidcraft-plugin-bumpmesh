@@ -51,6 +51,38 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   assert.deepEqual([...buildFaceMask(mesh, options, query)], [1, 1, 1, 0, 0, 0]);
   assert.throws(() => buildFaceMask(mesh, { ...options, picks: [pick(9, point)] }, query), /does not match/);
 }
+// The centroid can fall under raised text. A nearby wall, an inconsistent
+// probe or a single lucky hit must not decide ownership, even for exclusions.
+{
+  const mesh = { body, positions: plane, triangles: [[0, 1, 2]] };
+  const face = { type: 'face', body, index: 0 };
+  const selected = { coverage: 'selected-surfaces', picks: [face], excludedPicks: [] };
+  const run = (corners, options = selected, center = [[], []]) => {
+    let queries = 0;
+    return buildFaceMask(mesh, options, {
+      maxRays: 12,
+      pick(rays) {
+        if (!queries++) return { hits: center };
+        assert.equal(rays.length, 12);
+        const hits = rays.map(({ origin: [x, y] }, i) => {
+          assert(x > 0 && y > 0 && x + y < 1);
+          const sample = corners[Math.floor(i / 2)];
+          return sample == null ? [] : [hit(sample.face ?? sample, [x, y, sample.z ?? 0])];
+        });
+        return { hits };
+      },
+    });
+  };
+  const consensus = [null, null, 0, 0];
+  assert.deepEqual([...run(consensus)], [0, 0, 0]);
+  assert.throws(() => run(consensus, { coverage: 'whole-body', excludedPicks: [face] }), /All surfaces/);
+  assert.throws(() => run([0]), /could not match/);
+  assert.throws(() => run([0, 0, { face: 0, z: 0.002 }]), /could not match/);
+  assert.throws(() => run([0, 0, 1]), /could not match/);
+  assert.throws(() => run([1, 1]), /face is missing/);
+  assert.throws(() => run([0, 0], selected, [[hit(0, [1/3, 1/3, 0])], [hit(1, [1/3, 1/3, 0])]]), /could not match/);
+}
+
 // The pre-subdivision mask protects both caps and preserves CAD exclusions.
 {
   const soup = new Float32Array([

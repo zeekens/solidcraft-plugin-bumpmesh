@@ -275,7 +275,70 @@ try {
         throw 'Selected-body binary STL does not match the baked mesh.'
     }
 
+    # Thin triangles around the embossed 8 used to prevent picking an unrelated wall.
+    $tag = Join-Path $runDirectory 'tag.sc'
+    $tag3mf = Join-Path $runDirectory 'tag.3mf'
+    $tagSource = Invoke-DesignScript -Name 'embossed-tag' -Steps @(
+        @{ command = 'solid.box'; params = @{ length = 16; width = 8; height = 3; corner = @(0, 0, -3) } },
+        @{ command = 'sketch.create'; params = @{ plane = 'XY' } },
+        @{ command = 'sketch.text'; params = @{ text = '8'; height = 1.5; at = @(7, 3) } },
+        @{ command = 'sketch.finish'; params = @{} },
+        @{ command = 'solid.extrude'; params = @{ distance = 0.2; operation = 'join'; targets = @('Body1') } },
+        @{ command = 'appearance.assign'; params = @{ bodies = @('Body1'); color = '#129ac3' } },
+        @{ command = 'model.faces'; params = @{ body = 'Body1' } }, $sourceMesh
+    ) -Arguments @('--save', $tag)
+    $wall = @($tagSource[6].faces | Where-Object {
+        $_.PSObject.Properties['plane_normal'] -and $_.plane_normal -and
+        $_.plane_normal[1] -lt -0.99 -and [Math]::Abs($_.point[1]) -lt 1e-6
+    })
+    if ($wall.Count -ne 1) { throw 'Expected one front wall on the embossed tag.' }
+    $apply.params.params = @{
+        body = $options.body; texture = 'brick'; projection = 'planar-xz'
+        spacing = 4; depth = 0.15; resolution = 0.25; coverage = 'selected-surfaces'
+        include_faces = @(@{ type = 'face'; body = 'Body1'; index = $wall[0].index; point = @(8, 0, -1.5) })
+    }
+    $appearance = @{ command = 'appearance.list'; params = @{ body = $meshName } }
+    $tagBake = Invoke-DesignScript -Name 'texture-tag-wall' -Steps @(
+        $apply, $texturedMesh, $appearance, @{ command = 'edit.undo'; params = @{} }, $inspect,
+        @{ command = 'edit.redo'; params = @{} }, $appearance,
+        @{ command = 'file.export_3mf'; params = @{ path = $tag3mf; bodies = @($meshName) } }
+    ) -Arguments @('--in', $tag)
+    Assert-ClosedMesh -Mesh $tagBake[1]
+    $raised = @($tagSource[7].positions | Where-Object { $_[2] -gt 0.1 })
+    $after = @($tagBake[1].positions | Where-Object { $_[2] -gt 0.1 })
+    if (!$raised.Count -or $raised.Count -ne $after.Count -or $tagBake[4].bodies.Count -ne 1 -or
+        !($tagBake[1].positions | Where-Object { $_[1] -lt -0.03 })) {
+        throw 'Expected wall relief, intact raised lettering and a single undo step.'
+    }
+    foreach ($point in $raised) {
+        if (!($after | Where-Object {
+            [Math]::Abs($_[0] - $point[0]) -lt 1e-5 -and [Math]::Abs($_[1] - $point[1]) -lt 1e-5 -and
+            [Math]::Abs($_[2] - $point[2]) -lt 1e-5
+        })) { throw 'Texturing a wall moved the raised lettering.' }
+    }
+    $tagReopened = Invoke-DesignScript -Name 'reopen-tag' -Steps @($appearance) -Arguments @('--in', $tag3mf)
+    foreach ($look in @($tagBake[2], $tagBake[6], $tagReopened[0])) {
+        if (($look.body.color | ForEach-Object { [Math]::Round($_ * 255) }) -join ',' -ne '18,154,195') {
+            throw 'The baked body lost its color during bake, redo or 3MF round-trip.'
+        }
+    }
+
     $apply.params.params = $zero
+    # Imported colors have no explicit appearance assignment. An override wins.
+    $parityMesh.color = @(0.2, 0.4, 0.6)
+    $imported = Invoke-DesignScript -Name 'imported-color' -Steps @(
+        $parityImport, $apply, $appearance, @{ command = 'edit.undo'; params = @{} },
+        @{ command = 'appearance.assign'; params = @{ bodies = @('Body1'); color = '#129ac3' } },
+        $apply, $appearance
+    )
+    $rgb = @(foreach ($look in @($imported[2], $imported[6])) {
+        ($look.body.color | ForEach-Object { [Math]::Round($_ * 255) }) -join ','
+    })
+    if ($rgb[0] -ne '51,102,153' -or $rgb[1] -ne '18,154,195') {
+        throw 'Expected the imported body color and then its explicit override.'
+    }
+    Write-Host 'Verified selection next to raised text, body color, override precedence and 3MF color round-trip.'
+
     $flat = Invoke-DesignScript -Name 'zero-depth-geometry' -Steps @($apply, $texturedMesh) -Arguments @('--in', $sourceDesign)
     Assert-UnchangedMesh -Before $baseline[2] -After $flat[1] -Message 'Zero depth changed the geometry.'
 

@@ -31,7 +31,7 @@ function triangleFrame(positions, [a, b, c]) {
   };
 }
 
-function matchingFace({ center, normal }, forward, reverse, body) {
+function matchingFace({ center, normal }, forward, reverse, body, planar) {
   let face;
   for (const hit of [...forward, ...reverse]) {
     if (hit.body !== body || !Number.isSafeInteger(hit.face) || hit.face < 0) continue;
@@ -39,13 +39,15 @@ function matchingFace({ center, normal }, forward, reverse, body) {
     const distance = Math.hypot(x - center[0], y - center[1], z - center[2]);
     const facing = hit.normal[0] * normal[0] + hit.normal[1] * normal[1] + hit.normal[2] * normal[2];
     if (distance > hitTolerance || facing < 0.7) continue;
-    if (face !== undefined && face !== hit.face) return;
+    // Keep an ambiguous hit distinct from a miss. Never guess between faces.
+    if (planar && (distance > 1e-5 || facing < 0.99999)) return null;
+    if (face !== undefined && face !== hit.face) return null;
     face = hit.face;
   }
   return face;
 }
 
-function faceHits(frames, body, query) {
+function faceHits(frames, body, query, planar = false) {
   const rays = [];
   for (const { center, normal } of frames) {
     // Cast from both sides of the chord. A valid hit must be close to the chord
@@ -55,7 +57,40 @@ function faceHits(frames, body, query) {
     }
   }
   const { hits } = query.pick(rays);
-  return frames.map((frame, index) => matchingFace(frame, hits[2 * index], hits[2 * index + 1], body));
+  return frames.map((frame, index) => matchingFace(frame, hits[2 * index], hits[2 * index + 1], body, planar));
+}
+
+const unmatched = 'SolidCraft could not match the mesh to its CAD faces reliably. Use Connected fill or clear the CAD face picks.';
+
+// A chord along a tight curve can put a thin triangle's centroid under
+// raised lettering. Probe inside each corner, without widening the tolerance
+// or using the picked face as a hint. Only accept corroborated planar hits.
+function recoverPlanarFaces(mesh, missing, query, assigned, outstanding) {
+  const fractions = [0.9, 0.95];
+  const probesPerTriangle = 3 * fractions.length;
+  const perBatch = batchSize(query, 2 * probesPerTriangle);
+  for (let start = 0; start < missing.length; start += perBatch) {
+    const batch = missing.slice(start, start + perBatch);
+    const probes = [];
+    for (const index of batch) {
+      const triangle = mesh.triangles[index];
+      const { center, normal } = triangleFrame(mesh.positions, triangle);
+      for (const id of triangle) {
+        const vertex = mesh.positions[id];
+        for (const fraction of fractions) {
+          probes.push({ normal, center: center.map((v, axis) => v + fraction * (vertex[axis] - v)) });
+        }
+      }
+    }
+    const hits = faceHits(probes, mesh.body, query, true);
+    for (let i = 0; i < batch.length; i++) {
+      const matches = hits.slice(i * probesPerTriangle, (i + 1) * probesPerTriangle).filter(face => face !== undefined);
+      const face = matches[0];
+      if (matches.length < 2 || face === null || matches.some(other => other !== face)) throw new Error(unmatched);
+      assigned[batch[i]] = face;
+      outstanding.delete(face);
+    }
+  }
 }
 
 function assignCadFaces(mesh, requested, query, fillFrames) {
@@ -63,17 +98,23 @@ function assignCadFaces(mesh, requested, query, fillFrames) {
   const triangleBatch = batchSize(query, 2);
   const assigned = new Array(triangles.length);
   const outstanding = new Set(requested);
+  const missing = [];
   for (let start = 0; start < triangles.length; start += triangleBatch) {
     const frames = fillFrames ? fillFrames.slice(start, start + triangleBatch)
       : triangles.slice(start, start + triangleBatch).map(triangle => triangleFrame(positions, triangle));
     const hits = faceHits(frames, body, query);
     for (let i = 0; i < frames.length; i++) {
       const face = hits[i];
-      if (face === undefined) throw new Error('SolidCraft could not match the mesh to its CAD faces reliably. Use Connected fill or clear the CAD face picks.');
+      if (face === null) throw new Error(unmatched);
+      if (face === undefined) {
+        missing.push(start + i);
+        continue;
+      }
       assigned[start + i] = face;
       outstanding.delete(face);
     }
   }
+  if (missing.length) recoverPlanarFaces(mesh, missing, query, assigned, outstanding);
   if (outstanding.size) throw new Error('A selected CAD face is missing from this body. Pick the face again.');
   return assigned;
 }
