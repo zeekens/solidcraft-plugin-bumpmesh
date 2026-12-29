@@ -283,12 +283,12 @@ function validatePoints(picks, mesh, frames, ownership, query, tolerance) {
     for (const pick of picks) byFace.set(pick.index, []);
     for (let i = 0; i < ownership.length; i++) byFace.get(ownership[i])?.push(i);
   }
-  // The adapter splits rays across replies in order, even mid-pick.
-  // In crowded scenes a group of maxRays points fills exactly 12 replies
-  // instead of wasting the tail of each reply at a point boundary.
-  // Cap the working set at the host's normal 256-ray batch size.
+  // Both the two ownership rays and the 12 point rays must fill whole
+  // replies until the last batch. With an odd capacity, use two replies
+  // for ownership instead of rounding down. The adapter splits the rays
+  // in order, even mid-pick, so every hit stays with its original point.
   const seeds = [];
-  const pointBatch = Math.max(1, Math.min(query.maxRays, Math.floor(256 / raysPerPoint)));
+  const pointBatch = query.maxRays % 2 ? query.maxRays : batchSize(query, 2);
   for (let start = 0; start < picks.length; start += pointBatch) {
     const batch = picks.slice(start, start + pointBatch);
     const nearest = batch.map(pick => locatePick(pick, mesh, frames, byFace.get(pick.index), tolerance));

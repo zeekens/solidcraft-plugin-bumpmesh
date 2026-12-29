@@ -161,11 +161,13 @@ try {
   // Even an existing index may now refer to a different wall after import.
   const indexOnly = { type: 'face', body: 'Body1', index: top.index };
   // Hidden picks left over from a previous mode are inactive for whole-body.
-  const whole = resultOf(await call(name, { ...options, coverage: 'whole-body',
-    include_faces: [indexOnly], exclude_faces: [] }));
-  assert.equal(whole.result.name, 'Textured Body1');
-  await execute('edit.undo');
-  assert.deepEqual(await bodies(), ['Body1']);
+  for (const exclude_faces of [[], options.exclude_faces]) {
+    const whole = resultOf(await call(name, { ...options, coverage: 'whole-body',
+      include_faces: [indexOnly], exclude_faces }));
+    assert.equal(whole.result.name, 'Textured Body1');
+    await execute('edit.undo');
+    assert.deepEqual(await bodies(), ['Body1']);
+  }
   for (const invalidMask of [
     { ...selected, include_faces: [indexOnly] },
     { ...selected, include_faces: [topPick, indexOnly], depth: 0 },

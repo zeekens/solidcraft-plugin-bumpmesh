@@ -126,7 +126,7 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   assert.deepEqual(mask, new Float32Array(24).fill(1).fill(0, 15, 18));
 }
 
-// Simulate the host call limit with 25 and 49 visible bodies. Include
+// Simulate the host call limit across different reply sizes. Include
 // distinct points on the same face so every seed still needs validation.
 {
   const mesh = { body, positions: [...plane, ...plane.map(([x, y]) => [x, y, 0.04])],
@@ -148,9 +148,15 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
       },
     });
     assert.deepEqual([...mask], [0, 0, 0, 1, 1, 1]);
+    // Two ownership rays per fill seed or per triangle, then 12 per pick.
+    const ownershipCalls = coverage === 'connected-fill' ? Math.ceil(2 * picks.length / maxRays) : 1;
+    const pointCalls = Math.ceil(12 * (picks.length + excludedPicks.length) / maxRays);
+    assert.equal(calls - priorCalls, ownershipCalls + pointCalls, `Partially used replies at ${maxRays} rays`);
   };
-  run(22, 'connected-fill', points);
-  run(22, 'selected-surfaces', points, excluded);
+  for (const maxRays of [13, 22, 23, 64, 124, 248, 251, 256]) {
+    run(maxRays, 'connected-fill', points);
+    run(maxRays, 'selected-surfaces', points, excluded);
+  }
   // The rounded box has 484 triangles. The two in this fixture already
   // account for one of its 97 ownership calls at five triangles per call.
   run(11, 'selected-surfaces', points, [], Math.ceil(484 / 5) - 1);
