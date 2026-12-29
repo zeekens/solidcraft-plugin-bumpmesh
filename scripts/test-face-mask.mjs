@@ -102,8 +102,8 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   assert.throws(() => buildFaceMask(mesh, options, query), /does not match/);
 }
 
-// The host adapter can split a point probe across two calls in a tight
-// reply budget. Keep the six pairs for each point together here.
+// The adapter can split the point probes mid-pick. Keep the ownership
+// checks batched and let adjacent picks share the same host replies.
 {
   const mesh = { body, positions: [], triangles: [] };
   for (let i = 0; i < 8; i++) {
@@ -122,8 +122,38 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
     coverage: 'selected-surfaces', picks: [pick(5, [10.1, 0.1, 0]), pick(1, [2.4, 0.1, 0])],
     excludedPicks: [pick(1, [2.1, 0.1, 0])],
   }, query);
-  assert.deepEqual(sizes, [6, 6, 4, 12, 12, 12]);
+  assert.deepEqual(sizes, [6, 6, 4, 36]);
   assert.deepEqual(mask, new Float32Array(24).fill(1).fill(0, 15, 18));
+}
+
+// Simulate the host call limit with 25 and 49 visible bodies. Include
+// distinct points on the same face so every seed still needs validation.
+{
+  const mesh = { body, positions: [...plane, ...plane.map(([x, y]) => [x, y, 0.04])],
+    triangles: [[0, 2, 1], [3, 4, 5]] };
+  const points = Array.from({ length: 128 }, (_, i) => pick(3, [0.1 + i / 256, 0.2, 0]));
+  const excluded = points.map(({ point: [x, y] }) => pick(4, [x, y, 0.04]));
+  const run = (maxRays, coverage, picks, excludedPicks = [], priorCalls = 0) => {
+    let calls = priorCalls;
+    const mask = buildFaceMask(mesh, { coverage, picks, excludedPicks, angle: 12 }, {
+      maxRays,
+      pick(rays) {
+        calls += Math.ceil(rays.length / maxRays);
+        assert(calls <= 248, 'Face matching exhausted the host call budget.');
+        return { hits: rays.map(({ origin: [x, y, z], dir }) => {
+          if (!dir[2]) return [];
+          const lower = z < 0 || (z < 0.04 && dir[2] < 0);
+          return [lower ? { ...hit(3, [x, y, 0]), normal: [0, 0, -1] } : hit(4, [x, y, 0.04])];
+        }) };
+      },
+    });
+    assert.deepEqual([...mask], [0, 0, 0, 1, 1, 1]);
+  };
+  run(22, 'connected-fill', points);
+  run(22, 'selected-surfaces', points, excluded);
+  // The rounded box has 484 triangles. The two in this fixture already
+  // account for one of its 97 ownership calls at five triangles per call.
+  run(11, 'selected-surfaces', points, [], Math.ceil(484 / 5) - 1);
 }
 
 // The first display chord is closer to the click, but belongs to the wrong

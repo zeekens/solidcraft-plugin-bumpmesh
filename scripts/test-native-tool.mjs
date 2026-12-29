@@ -245,6 +245,11 @@ try {
     assert(reply.isError && /point does not match/i.test(JSON.stringify(reply.content)),
       'An ambiguous display chord selected the cap instead of rejecting the stale pick.');
   }
+  const side = drumFaces.find(face => face.surface_type === 'cylinder');
+  const drumWall = point => compareMesh({ ...topOnly, body: [{ type: 'body', name: drum }],
+    projection: 'cylindrical', depth: 0.1, resolution: 1.6, include_faces: [{ ...chord, index: side.index, point }] });
+  assert.deepEqual(await drumWall([x, x, 10]), await drumWall(side.point),
+    'An interior display chord should select the same cylindrical wall as its exact CAD point.');
   await execute('edit.undo');
   assert.deepEqual(await bodies(), ['Body1']);
 
@@ -258,6 +263,12 @@ try {
   assert.equal((await bodies()).length, 25);
   const crowded = await compareMesh(topOnly);
   assert.deepEqual(crowded, alone, 'Unrelated bodies changed the CAD mask or its mesh.');
+  // The host reduces the ray batch size as visible bodies accumulate.
+  // Every point must still be checked when all 128 slots are occupied.
+  const topPicks = Array.from({ length: 128 }, (_, i) =>
+    ({ ...topPick, point: [3 + i % 16, 3 + Math.floor(i / 16), 10] }));
+  const filled = await compareMesh({ ...topOnly, coverage: 'connected-fill', include_faces: topPicks, fill_angle: 12 });
+  assert.deepEqual(filled, alone, 'A full list of fill seeds changed the top face mask in a crowded scene.');
 
   const panel = 'Thin panel';
   await execute('solid.box', { length: 4, width: 4, height: 0.04, corner: [60, 0, 0], body_name: panel });
