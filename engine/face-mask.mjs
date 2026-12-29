@@ -3,11 +3,22 @@
 export const sourceTolerance = 0.05;
 const hitTolerance = 1.1 * sourceTolerance;
 const rayOffset = 1.3 * sourceTolerance;
-const raysPerPoint = 4;
+const normalRays = 4;
+const raysPerPoint = 3 * normalRays;
 
 // Keep complete groups of rays together within the host's reply budget.
 // In very crowded scenes the host adapter can still split a single group.
 const batchSize = (query, rays) => Math.max(1, Math.floor(query.maxRays / rays));
+
+// A STEP repair can reuse a valid face index for a different wall. Never
+// reconstruct a missing point from the current face at that index.
+function requirePickPoint({ index, point }) {
+  if (!Array.isArray(point) || point.length !== 3 ||
+      !Number.isFinite(point[0]) || !Number.isFinite(point[1]) || !Number.isFinite(point[2])) {
+    throw new Error(`Face ${index} needs its original pick point [x, y, z]. Pick the face again or select it anew from model.faces.`);
+  }
+  return point;
+}
 
 export function validateFacePicks(picks, bodyName, label) {
   if (!Array.isArray(picks) || picks.length > 128) throw new Error(`Pick up to 128 faces in ${label}.`);
@@ -15,6 +26,7 @@ export function validateFacePicks(picks, bodyName, label) {
     if (pick?.type !== 'face' || pick.body !== bodyName || !Number.isSafeInteger(pick.index) || pick.index < 0) {
       throw new Error(`Pick ${label} on the body selected for texturing.`);
     }
+    requirePickPoint(pick);
   }
 }
 
@@ -155,28 +167,55 @@ function pickTolerance(positions) {
   return Math.max(hitTolerance, Math.min(0.25, 1.1 * diagonal / 1000));
 }
 
+// A plane's unit normal has a component of at least 1/sqrt(3) along
+// one of the three probe axes. Account for that oblique ray distance.
+const pointEpsilon = 1e-7;
+const probeReach = tolerance => Math.sqrt(3) * (tolerance + pointEpsilon);
+
 function appendPointRays(rays, point, normal, tolerance) {
-  // The actual picked face can be closer than this face's tessellation,
-  // particularly across a thin wall. Compare native hits at the pick point.
-  for (const offset of [1e-4, Math.max(rayOffset, tolerance * 1.2)]) {
-    for (const sign of [-1, 1]) {
-      rays.push({ origin: point.map((value, axis) => value + sign * offset * normal[axis]), dir: normal.map(n => -sign * n) });
+  // A stale index can point to an adjacent wall. Its normal may run
+  // parallel to the actual face, hiding that closer hit near an edge.
+  const side = cross(normal, Math.abs(normal[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]);
+  const length = Math.hypot(...side);
+  const tangent = side.map(n => n / length);
+  // Only the first hit per body is visible. Start both near the pick
+  // (inside narrow channels) and just beyond the search interval
+  // (a face at the ray origin can be missed).
+  const margin = 1e-4;
+  const offsets = [margin, probeReach(tolerance) + margin];
+  for (const axis of [normal, tangent, cross(normal, tangent)]) {
+    for (const offset of offsets) {
+      for (const sign of [-1, 1]) {
+        rays.push({ origin: point.map((v, i) => v + sign * offset * axis[i]), dir: axis.map(n => -sign * n) });
+      }
     }
   }
 }
 
 function exactPointMatches({ point, index }, body, hits, start, tolerance) {
-  let nearest = Infinity, expected = Infinity;
+  const reach = probeReach(tolerance);
+  let other = Infinity, expected = Infinity;
+  let ambiguous = false;
   for (let i = start; i < start + raysPerPoint; i++) {
     for (const hit of hits[i]) {
       if (hit.body !== body || !Number.isSafeInteger(hit.face)) continue;
       const distance = Math.hypot(hit.point[0] - point[0], hit.point[1] - point[1], hit.point[2] - point[2]);
-      nearest = Math.min(nearest, distance);
-      if (hit.face === index) expected = Math.min(expected, distance);
+      // Tangential probes can veto a pick, never establish one.
+      if (hit.face !== index) {
+        other = Math.min(other, distance);
+        // The extra ray length compensates for incidence angle. Compare
+        // local perpendicular distance against the original pick tolerance.
+        if (distance <= reach && Math.abs(dot(sub(hit.point, point), hit.normal)) <= tolerance + pointEpsilon) {
+          ambiguous = true;
+        }
+      } else if (i < start + normalRays) expected = Math.min(expected, distance);
     }
   }
-  // Equal-distance faces are possible along a shared CAD edge.
-  return expected <= tolerance && expected <= nearest + 1e-7;
+  if (expected > tolerance || expected + pointEpsilon >= other) return false;
+  // An exact hit can distinguish even the two sides of a thin wall.
+  // For a display chord, a nearby oblique hit could be the actual face.
+  // Ask for another pick instead of ranking two plausible surfaces.
+  return expected <= pointEpsilon || !ambiguous;
 }
 
 function pickError(pick, message, exact) {
@@ -210,10 +249,7 @@ function nearestTriangle(point, { positions, triangles }, frames, indices, toler
 }
 
 function locatePick(pick, mesh, frames, indices, tolerance) {
-  const { point } = pick;
-  if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
-    throw pickError(pick, 'Pick a point inside each surface to fill.', !frames);
-  }
+  const point = requirePickPoint(pick);
   const nearest = nearestTriangle(point, mesh, frames, indices, tolerance);
   if (nearest) return nearest;
   // With exclusions, fill searches only the requested CAD face. On a miss,
@@ -247,10 +283,12 @@ function validatePoints(picks, mesh, frames, ownership, query, tolerance) {
     for (const pick of picks) byFace.set(pick.index, []);
     for (let i = 0; i < ownership.length; i++) byFace.get(ownership[i])?.push(i);
   }
-  // Keep the four native probes for every point, including repeated face IDs.
-  // One host call per point would exhaust the call budget on a full fill list.
+  // Both the two ownership rays and the 12 point rays must fill whole
+  // replies until the last batch. With an odd capacity, use two replies
+  // for ownership instead of rounding down. The adapter splits the rays
+  // in order, even mid-pick, so every hit stays with its original point.
   const seeds = [];
-  const pointBatch = batchSize(query, raysPerPoint);
+  const pointBatch = query.maxRays % 2 ? query.maxRays : batchSize(query, 2);
   for (let start = 0; start < picks.length; start += pointBatch) {
     const batch = picks.slice(start, start + pointBatch);
     const nearest = batch.map(pick => locatePick(pick, mesh, frames, byFace.get(pick.index), tolerance));
@@ -340,8 +378,7 @@ export function buildFaceMask(mesh, { coverage, picks, excludedPicks, angle, dep
   const requestedFaces = new Set([...pickedFaces, ...excluded]);
   const frames = coverage === 'connected-fill' ? mesh.triangles.map(triangle => triangleFrame(mesh.positions, triangle)) : null;
   const ownership = requestedFaces.size ? assignCadFaces(mesh, requestedFaces, query, frames) : null;
-  const points = [...exactPicks, ...excludedPicks].filter(pick => Object.hasOwn(pick, 'point'));
-  validatePoints(points, mesh, null, ownership, query, tolerance);
+  validatePoints([...exactPicks, ...excludedPicks], mesh, null, ownership, query, tolerance);
   const blocked = new Uint8Array(mesh.triangles.length);
   if (excluded.size) {
     for (let index = 0; index < blocked.length; index++) blocked[index] = excluded.has(ownership[index]);

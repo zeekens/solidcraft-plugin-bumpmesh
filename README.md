@@ -45,6 +45,8 @@ Review the package and permissions. Repeat the call with the same `url`, replaci
 }
 ```
 
+For `include_faces` and `exclude_faces`, use the index and interior point from the same pick, for example `{"type":"face","body":"Body1","index":3,"point":[20,5,2.5]}`. After an import or rebuild, call `model.faces` again and identify the intended surface by geometry. A saved index can refer to a different wall.
+
 ## Tested against
 
-[SolidCraft 0.75.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.75.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)
+[SolidCraft 0.76.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.76.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)

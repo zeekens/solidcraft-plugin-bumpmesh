@@ -131,7 +131,7 @@ try {
   assert(invalid.isError && JSON.stringify(invalid.content).includes('spacing_v'), 'MCP accepted zero tile height.');
   const wrongFace = await call(name, { ...options, exclude_faces: [{ type: 'face', body: 'Other', index: wall.index }] });
   assert(wrongFace.isError && JSON.stringify(wrongFace.content).includes('selected for texturing'), 'MCP accepted a face from another body.');
-  const allFaces = faces.map(({ index }) => ({ type: 'face', body: 'Body1', index }));
+  const allFaces = faces.map(({ index, point }) => ({ type: 'face', body: 'Body1', index, point }));
   const empty = await call(name, { ...options, exclude_faces: allFaces });
   assert(empty.isError && /all surfaces are excluded/i.test(JSON.stringify(empty.content)),
     'Whole-body texturing with every face excluded silently baked a smooth copy.');
@@ -158,6 +158,29 @@ try {
   const missingSurface = await call(name, selected);
   assert(missingSurface.isError && /include_faces|surface/i.test(JSON.stringify(missingSurface.content)));
   const fill = { ...selected, coverage: 'connected-fill', include_faces: [topPick] };
+  // Even an existing index may now refer to a different wall after import.
+  const indexOnly = { type: 'face', body: 'Body1', index: top.index };
+  // Hidden picks left over from a previous mode are inactive for whole-body.
+  for (const exclude_faces of [[], options.exclude_faces]) {
+    const whole = resultOf(await call(name, { ...options, coverage: 'whole-body',
+      include_faces: [indexOnly], exclude_faces }));
+    assert.equal(whole.result.name, 'Textured Body1');
+    await execute('edit.undo');
+    assert.deepEqual(await bodies(), ['Body1']);
+  }
+  for (const invalidMask of [
+    { ...selected, include_faces: [indexOnly] },
+    { ...selected, include_faces: [topPick, indexOnly], depth: 0 },
+    { ...options, exclude_faces: [indexOnly] },
+    { ...options, exclude_faces: [...options.exclude_faces, indexOnly], depth: 0 },
+    { ...fill, include_faces: [indexOnly] },
+    { ...fill, exclude_faces: [indexOnly] },
+  ]) {
+    const reply = await call(name, invalidMask);
+    assert(reply.isError && /original pick point/i.test(JSON.stringify(reply.content)),
+      'MCP accepted or failed to explain a face index without its original point.');
+    assert.deepEqual(await bodies(), ['Body1']);
+  }
   const inconsistent = { ...topPick, point: wall.point };
   for (const exclude_faces of [[], options.exclude_faces]) {
     const outside = { ...topPick, point: [1000, 1000, 1000] };
@@ -178,6 +201,19 @@ try {
     assert(reply.isError && /pick point does not match the selected CAD face/i.test(JSON.stringify(reply.content)),
       'An exact CAD mask accepted a point from a different face.');
   }
+  // The right wall meets the top at z=10. A normal ray for the stale
+  // top index alone would accept a click 0.04 mm down the right wall.
+  const nearEdge = { ...topPick, point: [22, 8, 9.96] };
+  for (const settings of [
+    { ...selected, include_faces: [nearEdge], exclude_faces: [] },
+    { ...options, exclude_faces: [nearEdge] },
+    { ...fill, include_faces: [nearEdge], exclude_faces: [] },
+    { ...fill, include_faces: [nearEdge] },
+  ]) {
+    const reply = await call(name, settings);
+    assert(reply.isError && /point does not match/i.test(JSON.stringify(reply.content)),
+      'A nearby wall was mistaken for the selected face.');
+  }
   assert.deepEqual(await bodies(), ['Body1']);
   for (const settings of [{ ...selected, include_faces: [topPick] }, fill]) {
     const baked = resultOf(await call(name, settings)).result;
@@ -188,14 +224,36 @@ try {
     resultOf(await call('execute', { command: 'edit.undo', params: {} }));
     assert.deepEqual(await bodies(), ['Body1']);
   }
-  const indexOnly = { ...selected, exclude_faces: [], include_faces: [{ type: 'face', body: 'Body1', index: top.index }] };
+  const topOnly = { ...selected, exclude_faces: [], include_faces: [topPick] };
   const compareMesh = async settings => {
     const { result } = resultOf(await call(name, settings));
     const mesh = await execute('model.mesh', { body: result.name });
     await execute('edit.undo');
     return mesh;
   };
-  const alone = await compareMesh(indexOnly);
+  const alone = await compareMesh(topOnly);
+
+  // At 45 degrees a cylinder's display chord can be 0.038 mm inside
+  // the wall, yet an axis-aligned probe travels 0.054 mm to reach it.
+  // A stale bottom-cap pick would look closer at 0.048 mm.
+  const drum = 'Drum';
+  await execute('solid.cylinder', { radius: 20, height: 20, body_name: drum });
+  const drumFaces = (await execute('model.faces', { body: drum })).faces;
+  const bottom = drumFaces.find(face => face.plane_normal?.[2] < -0.99);
+  const x = (20 - 0.038) / Math.SQRT2;
+  const chord = { type: 'face', body: drum, index: bottom.index, point: [x, x, 0.048] };
+  for (const coverage of ['selected-surfaces', 'connected-fill']) {
+    const reply = await call(name, { ...topOnly, coverage, body: [{ type: 'body', name: drum }], include_faces: [chord] });
+    assert(reply.isError && /point does not match/i.test(JSON.stringify(reply.content)),
+      'An ambiguous display chord selected the cap instead of rejecting the stale pick.');
+  }
+  const side = drumFaces.find(face => face.surface_type === 'cylinder');
+  const drumWall = point => compareMesh({ ...topOnly, body: [{ type: 'body', name: drum }],
+    projection: 'cylindrical', depth: 0.1, resolution: 1.6, include_faces: [{ ...chord, index: side.index, point }] });
+  assert.deepEqual(await drumWall([x, x, 10]), await drumWall(side.point),
+    'An interior display chord should select the same cylindrical wall as its exact CAD point.');
+  await execute('edit.undo');
+  assert.deepEqual(await bodies(), ['Body1']);
 
   // Use directly overlapping independent bodies so every ray can report
   // several hits and the result cannot be inferred from its frontmost hit.
@@ -205,8 +263,14 @@ try {
       corner: [-pad, -pad, -pad], body_name: `Enclosure ${i + 1}` });
   }
   assert.equal((await bodies()).length, 25);
-  const crowded = await compareMesh(indexOnly);
+  const crowded = await compareMesh(topOnly);
   assert.deepEqual(crowded, alone, 'Unrelated bodies changed the CAD mask or its mesh.');
+  // The host reduces the ray batch size as visible bodies accumulate.
+  // Every point must still be checked when all 128 slots are occupied.
+  const topPicks = Array.from({ length: 128 }, (_, i) =>
+    ({ ...topPick, point: [3 + i % 16, 3 + Math.floor(i / 16), 10] }));
+  const filled = await compareMesh({ ...topOnly, coverage: 'connected-fill', include_faces: topPicks, fill_angle: 12 });
+  assert.deepEqual(filled, alone, 'A full list of fill seeds changed the top face mask in a crowded scene.');
 
   const panel = 'Thin panel';
   await execute('solid.box', { length: 4, width: 4, height: 0.04, corner: [60, 0, 0], body_name: panel });

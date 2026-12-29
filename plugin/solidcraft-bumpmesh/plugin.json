@@ -1,7 +1,7 @@
 {
   "id": "solidcraft-bumpmesh",
   "name": "BumpMesh Surface Texturing",
-  "version": "0.7.1-dev.1",
+  "version": "0.7.1-dev.2",
   "min_host_version": "0.53.0",
   "description": "Apply physical surface relief to one closed top-level body. Texture the whole body, pick CAD faces, or fill connected surfaces from viewport picks. Bake a separate mesh while preserving the source body.",
   "capabilities": [
@@ -54,7 +54,7 @@
             "include_faces": {
               "type": "array",
               "title": "Surfaces to texture",
-              "description": "Click CAD faces, or click a starting point inside a surface in Connected fill. Use Connected fill for imported meshes such as STL and 3MF. Agent calls use face references from model.faces with a surface point for Connected fill.",
+              "description": "Click CAD faces or start Connected fill inside a surface. Use Connected fill for STL and 3MF. Tools must supply type face, body, index and original point [x, y, z] for every pick. After a rebuild, select the intended face again from model.faces.",
               "minItems": 1,
               "maxItems": 128,
               "x-solidcraft-selection": {
@@ -82,7 +82,7 @@
             "exclude_faces": {
               "type": "array",
               "title": "Exclude faces",
-              "description": "Pick CAD faces on the selected body to keep smooth. Tool calls use face references with type face, body name and the zero-based index from model.faces.",
+              "description": "Pick CAD faces to keep smooth. Tools must supply type face, body, index and original point [x, y, z] for every exclusion. After a rebuild, select the intended face again from model.faces.",
               "maxItems": 128,
               "x-solidcraft-selection": {
                 "version": 1,
