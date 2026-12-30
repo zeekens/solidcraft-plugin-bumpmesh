@@ -49,4 +49,6 @@ For `include_faces` and `exclude_faces`, use the index and interior point from t
 
 ## Tested against
 
-[SolidCraft 0.76.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.76.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)
+[SolidCraft 0.77.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.77.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)
+
+Plugin 0.7.1 on Windows passed face selection and exclusion, color preservation, preview, bake, undo/redo and MCP tests. All 11 STEP fixtures exported as watertight 3MF meshes and reopened successfully.
