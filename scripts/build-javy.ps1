@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$revision = '702f93bdcf6bfd3b6b9b47866889eb7a73d6bfd2'
+$revision = 'cb51172443df9ddd4bd100997a0de8fc90c9cfaf'
 $upstream = 'https://github.com/bytecodealliance/javy.git'
 $rust = '1.99.1'
 $sdkName = 'wasi-sdk-34.0-x86_64-windows'

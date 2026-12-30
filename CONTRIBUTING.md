@@ -17,7 +17,7 @@ Treat every branch and tag as eligible for eventual public release. Use small co
 
 ## Build and test on Windows
 
-Install Git, Node.js, Rust through `rustup`, and Visual Studio Build Tools with **Desktop development with C++**. Use the SolidCraft CLI for the tests and download `wasm-tools` 1.263.0 for Windows x64. The build compiles QuickJS bytecode and the plugin with the same pinned Javy runtime and a checksum-verified WASI SDK. [Javy source](https://github.com/bytecodealliance/javy/tree/702f93bdcf6bfd3b6b9b47866889eb7a73d6bfd2) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
+Install Git, Node.js, Rust through `rustup`, and Visual Studio Build Tools with **Desktop development with C++**. Use the SolidCraft CLI for the tests and download `wasm-tools` 1.263.0 for Windows x64. The build compiles QuickJS bytecode and the plugin with the same pinned Javy runtime and a checksum-verified WASI SDK. [Javy source](https://github.com/bytecodealliance/javy/tree/cb51172443df9ddd4bd100997a0de8fc90c9cfaf) · [wasm-tools 1.263.0](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.263.0)
 
 ```powershell
 npm ci --prefix engine --ignore-scripts
