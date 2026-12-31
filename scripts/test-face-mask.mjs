@@ -191,16 +191,21 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   };
   const point = [0.2, 0.2, 0.01];
   const options = { coverage: 'connected-fill', picks: [pick(8, point)], excludedPicks: [], angle: 12 };
+  let shortProbe = false;
   const query = {
     maxRays: 256,
     pick(rays) {
-      const match = rays.length === 12 ? hit(8, point)
-        : rays[0].origin[2] < 0.08 ? hit(7, [1/3, 1/3, 0]) : hit(8, [1/3, 1/3, 0.04]);
+      if (rays.length === 12) return { hits: rays.map(() => [hit(8, point)]) };
+      const z = rays[0].origin[2];
+      if (shortProbe && z > 0.08) return { hits: [[], []] };
+      const match = z > 0.08 || z < 0.05 ? hit(8, [1/3, 1/3, 0.04]) : hit(7, [1/3, 1/3, 0]);
       return { hits: rays.map(() => [match]) };
     },
   };
   assert.deepEqual([...buildFaceMask(mesh, options, query)], [1, 1, 1, 0, 0, 0]);
   assert.throws(() => buildFaceMask(mesh, { ...options, picks: [pick(9, point)] }, query), /does not match/);
+  shortProbe = true;
+  assert.deepEqual([...buildFaceMask(mesh, options, query)], [1, 1, 1, 0, 0, 0]);
 }
 // The centroid can fall under raised text. A nearby wall, an inconsistent
 // probe or a single lucky hit must not decide ownership, even for exclusions.
@@ -233,6 +238,7 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   const consensus = [null, null, 0, 0];
   const near = [hit(0, [1/3, 1/3, 0])];
   const fill = { ...selected, coverage: 'connected-fill', angle: 12 };
+  assert.throws(() => run([], fill, [near, [hit(1, [1/3, 1/3, 0])]], [near, []]), /does not match/);
   assert.deepEqual([...run([], fill, undefined, [near, []])], [0, 0, 0]);
   for (const invalid of [{ ...near[0], normal: [0, 0, -1] }, hit(0, [1/3, 1/3, 0.06])]) {
     assert.throws(() => run([0], selected, undefined, [[invalid], []]), /could not match/);
