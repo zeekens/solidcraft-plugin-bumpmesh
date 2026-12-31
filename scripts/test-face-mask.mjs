@@ -144,6 +144,23 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   assert.deepEqual(retried, [1, 1, 5, 5, 6, 6]);
   assert.deepEqual(sizes, [6, 6, 4, 6, 12]);
   assert.deepEqual(sparse, mask);
+  // An ambiguous retry must stop before any later batches spend host calls.
+  let probes = 0;
+  assert.throws(() => buildFaceMask(mesh, {
+    coverage: 'selected-surfaces', picks: [pick(0, [0.1, 0.1, 0])], excludedPicks: [],
+  }, {
+    maxRays: 7,
+    pick(rays) {
+      assert(++probes <= 4, 'Probed past a conflicting retry');
+      const hits = rays.map(() => []);
+      if (probes === 4) {
+        hits[0] = [hit(0, [1/3, 1/3, 0])];
+        hits[1] = [hit(1, [1/3, 1/3, 0])];
+      }
+      return { hits };
+    },
+  }), /could not match/);
+  assert.equal(probes, 4);
 }
 
 // Simulate the host call limit across different reply sizes. Include
@@ -153,13 +170,14 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
     triangles: [[0, 2, 1], [3, 4, 5]] };
   const points = Array.from({ length: 128 }, (_, i) => pick(3, [0.1 + i / 256, 0.2, 0]));
   const excluded = points.map(({ point: [x, y] }) => pick(4, [x, y, 0.04]));
-  const run = (maxRays, coverage, picks, excludedPicks = [], priorCalls = 0) => {
+  const run = (maxRays, coverage, picks, excludedPicks = [], priorCalls = 0, missSeeds = false) => {
     let calls = priorCalls;
     const mask = buildFaceMask(mesh, { coverage, picks, excludedPicks, angle: 12 }, {
       maxRays,
       pick(rays) {
         calls += Math.ceil(rays.length / maxRays);
         assert(calls <= 248, 'Face matching exhausted the host call budget.');
+        if (missSeeds && Math.abs(rays[0].origin[2]) === 0.065) return { hits: rays.map(() => []) };
         return { hits: rays.map(({ origin: [x, y, z], dir }) => {
           if (!dir[2]) return [];
           const lower = z < 0 || (z < 0.04 && dir[2] < 0);
@@ -171,10 +189,12 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
     // Two ownership rays per fill seed or per triangle, then 12 per pick.
     const ownershipCalls = coverage === 'connected-fill' ? Math.ceil(2 * picks.length / maxRays) : 1;
     const pointCalls = Math.ceil(12 * (picks.length + excludedPicks.length) / maxRays);
-    assert.equal(calls - priorCalls, ownershipCalls + pointCalls, `Partially used replies at ${maxRays} rays`);
+    const retryCalls = missSeeds ? ownershipCalls : 0;
+    assert.equal(calls - priorCalls, ownershipCalls + retryCalls + pointCalls, `Partially used replies at ${maxRays} rays`);
   };
   for (const maxRays of [13, 22, 23, 64, 124, 248, 251, 256]) {
     run(maxRays, 'connected-fill', points);
+    run(maxRays, 'connected-fill', points, [], 0, true);
     run(maxRays, 'selected-surfaces', points, excluded);
   }
   // The rounded box has 484 triangles. The two in this fixture already
@@ -206,6 +226,25 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   assert.throws(() => buildFaceMask(mesh, { ...options, picks: [pick(9, point)] }, query), /does not match/);
   shortProbe = true;
   assert.deepEqual([...buildFaceMask(mesh, options, query)], [1, 1, 1, 0, 0, 0]);
+}
+// A confirmed neighbor ends the search. Later misses must not spend another call.
+{
+  const mesh = { body, positions: [0, 0.02, 0.04].flatMap(z => plane.map(([x, y]) => [x, y, z])),
+    triangles: [[0, 1, 2], [3, 4, 5], [6, 7, 8]] };
+  const point = [0.2, 0.2, 0.009];
+  const options = { coverage: 'connected-fill', picks: [pick(8, point)], excludedPicks: [], angle: 12 };
+  const calls = [];
+  const mask = buildFaceMask(mesh, options, {
+    maxRays: 256,
+    pick(rays) {
+      calls.push(rays.length);
+      if (rays.length === 2) return { hits: [[hit(7, [1/3, 1/3, 0])], []] };
+      if (rays.length === 4) return { hits: [[hit(8, [1/3, 1/3, 0.02])], [], [], []] };
+      return { hits: rays.map(() => [hit(8, point)]) };
+    },
+  });
+  assert.deepEqual(calls, [2, 4, 12]);
+  assert.deepEqual([...mask], [1, 1, 1, 0, 0, 0, 1, 1, 1]);
 }
 // The centroid can fall under raised text. A nearby wall, an inconsistent
 // probe or a single lucky hit must not decide ownership, even for exclusions.
