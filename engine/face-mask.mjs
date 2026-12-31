@@ -59,13 +59,13 @@ function matchingFace({ center, normal }, forward, reverse, body, planar) {
   return face;
 }
 
-function faceHits(frames, body, query, planar = false) {
+function faceHits(frames, body, query, planar = false, offset = rayOffset) {
   const rays = [];
   for (const { center, normal } of frames) {
     // Cast from both sides of the chord. A valid hit must be close to the chord
     // and face the same way, so an opposite wall cannot claim the triangle.
     for (const sign of [1, -1]) {
-      rays.push({ origin: center.map((coord, axis) => coord + sign * rayOffset * normal[axis]), dir: normal.map(n => -sign * n) });
+      rays.push({ origin: center.map((coord, axis) => coord + sign * offset * normal[axis]), dir: normal.map(n => -sign * n) });
     }
   }
   const { hits } = query.pick(rays);
@@ -115,6 +115,16 @@ function assignCadFaces(mesh, requested, query, fillFrames) {
     const frames = fillFrames ? fillFrames.slice(start, start + triangleBatch)
       : triangles.slice(start, start + triangleBatch).map(triangle => triangleFrame(positions, triangle));
     const hits = faceHits(frames, body, query);
+    // On reconstructed shallow steps the host can miss the curved wall from
+    // the usual offset. Retry only misses, keeping both rays and all hit checks.
+    const missed = [];
+    for (let i = 0; i < frames.length; i++) {
+      if (hits[i] === undefined) missed.push(i);
+    }
+    if (missed.length) {
+      const retry = faceHits(missed.map(i => frames[i]), body, query, false, sourceTolerance / 10);
+      for (let i = 0; i < missed.length; i++) hits[missed[i]] = retry[i];
+    }
     for (let i = 0; i < frames.length; i++) {
       const face = hits[i];
       if (face === null) throw new Error(unmatched);

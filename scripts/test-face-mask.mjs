@@ -188,14 +188,19 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   const mesh = { body, positions: plane, triangles: [[0, 1, 2]] };
   const face = pick(0, [0.1, 0.1, 0]);
   const selected = { coverage: 'selected-surfaces', picks: [face], excludedPicks: [] };
-  const run = (corners, options = selected, center = [[], []]) => {
+  const run = (corners, options = selected, center = [[], []], retry = [[], []]) => {
     let queries = 0;
     return buildFaceMask(mesh, options, {
       maxRays: 12,
       pick(rays) {
-        if (!queries++) return { hits: center };
+        if (++queries === 1) return { hits: center };
+        if (queries === 2) {
+          assert.equal(rays.length, 2);
+          assert.deepEqual(rays.map(ray => ray.origin[2]), [0.005, -0.005]);
+          return { hits: retry };
+        }
         assert.equal(rays.length, 12);
-        if (queries === 3) return { hits: rays.map(() => [hit(0, face.point)]) };
+        if (queries === 4 || (queries === 3 && retry.some(group => group.length))) return { hits: rays.map(() => [hit(0, face.point)]) };
         const hits = rays.map(({ origin: [x, y] }, i) => {
           assert(x > 0 && y > 0 && x + y < 1);
           const sample = corners[Math.floor(i / 2)];
@@ -206,6 +211,10 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
     });
   };
   const consensus = [null, null, 0, 0];
+  const near = [hit(0, [1/3, 1/3, 0])];
+  assert.deepEqual([...run([], selected, undefined, [near, []])], [0, 0, 0]);
+  assert.throws(() => run([], { coverage: 'whole-body', excludedPicks: [face] }, undefined, [[], near]), /All surfaces/);
+  assert.throws(() => run(consensus, selected, undefined, [near, [hit(1, [1/3, 1/3, 0])]]), /could not match/);
   assert.deepEqual([...run(consensus)], [0, 0, 0]);
   assert.throws(() => run(consensus, { coverage: 'whole-body', excludedPicks: [face] }), /All surfaces/);
   assert.throws(() => run([0]), /could not match/);
