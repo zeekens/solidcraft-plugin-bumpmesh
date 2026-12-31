@@ -105,38 +105,57 @@ function recoverPlanarFaces(mesh, missing, query, assigned, outstanding) {
   }
 }
 
+// A reconstructed shallow wall can miss both rays from the standard offset.
+// Pack only misses into closer probe batches. Conflicts stay unresolved.
+function retryMisses(indices, frameAt, body, query, assigned) {
+  const size = batchSize(query, 2);
+  for (let start = 0; start < indices.length; start += size) {
+    const batch = indices.slice(start, start + size);
+    const hits = faceHits(batch.map(frameAt), body, query, false, sourceTolerance / 10);
+    for (let i = 0; i < batch.length; i++) assigned[batch[i]] = hits[i];
+  }
+}
+
+function seedHits(frames, body, query) {
+  const hits = faceHits(frames, body, query);
+  const missed = [];
+  for (let i = 0; i < hits.length; i++) {
+    if (hits[i] === undefined) missed.push(i);
+  }
+  retryMisses(missed, i => frames[i], body, query, hits);
+  return hits;
+}
+
 function assignCadFaces(mesh, requested, query, fillFrames) {
   const { positions, triangles, body } = mesh;
   const triangleBatch = batchSize(query, 2);
   const assigned = new Array(triangles.length);
   const outstanding = new Set(requested);
   const missing = [];
+  const frameAt = i => fillFrames ? fillFrames[i] : triangleFrame(positions, triangles[i]);
   for (let start = 0; start < triangles.length; start += triangleBatch) {
-    const frames = fillFrames ? fillFrames.slice(start, start + triangleBatch)
-      : triangles.slice(start, start + triangleBatch).map(triangle => triangleFrame(positions, triangle));
+    const frames = [];
+    for (let i = start; i < Math.min(start + triangleBatch, triangles.length); i++) frames.push(frameAt(i));
     const hits = faceHits(frames, body, query);
-    // On reconstructed shallow steps the host can miss the curved wall from
-    // the usual offset. Retry only misses, keeping both rays and all hit checks.
-    const missed = [];
-    for (let i = 0; i < frames.length; i++) {
-      if (hits[i] === undefined) missed.push(i);
-    }
-    if (missed.length) {
-      const retry = faceHits(missed.map(i => frames[i]), body, query, false, sourceTolerance / 10);
-      for (let i = 0; i < missed.length; i++) hits[missed[i]] = retry[i];
-    }
     for (let i = 0; i < frames.length; i++) {
       const face = hits[i];
       if (face === null) throw new Error(unmatched);
-      if (face === undefined) {
-        missing.push(start + i);
-        continue;
+      if (face === undefined) missing.push(start + i);
+      else {
+        assigned[start + i] = face;
+        outstanding.delete(face);
       }
-      assigned[start + i] = face;
-      outstanding.delete(face);
     }
   }
-  if (missing.length) recoverPlanarFaces(mesh, missing, query, assigned, outstanding);
+  retryMisses(missing, frameAt, body, query, assigned);
+  const planar = [];
+  for (const index of missing) {
+    const face = assigned[index];
+    if (face === null) throw new Error(unmatched);
+    if (face === undefined) planar.push(index);
+    else outstanding.delete(face);
+  }
+  if (planar.length) recoverPlanarFaces(mesh, planar, query, assigned, outstanding);
   if (outstanding.size) throw new Error('A selected CAD face is missing from this body. Pick the face again.');
   return assigned;
 }
@@ -279,7 +298,7 @@ function findMatchingNeighbor(pick, mesh, frames, query, tolerance) {
   const triangleBatch = batchSize(query, 2);
   for (let start = 1; start < candidates.length; start += triangleBatch) {
     const batch = candidates.slice(start, start + triangleBatch);
-    const faces = faceHits(batch.map(({ index }) => frames[index]), mesh.body, query);
+    const faces = seedHits(batch.map(({ index }) => frames[index]), mesh.body, query);
     const found = faces.indexOf(pick.index);
     if (found >= 0) return batch[found];
   }
@@ -303,7 +322,7 @@ function validatePoints(picks, mesh, frames, ownership, query, tolerance) {
     const batch = picks.slice(start, start + pointBatch);
     const nearest = batch.map(pick => locatePick(pick, mesh, frames, byFace.get(pick.index), tolerance));
     // Connected fill without exclusions has no full CAD ownership map.
-    const faces = ownership ? null : faceHits(nearest.map(({ index }) => frames[index]), mesh.body, query);
+    const faces = ownership ? null : seedHits(nearest.map(({ index }) => frames[index]), mesh.body, query);
     const rays = [];
     for (let i = 0; i < batch.length; i++) {
       const pick = batch[i];

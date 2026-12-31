@@ -124,6 +124,26 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   }, query);
   assert.deepEqual(sizes, [6, 6, 4, 36]);
   assert.deepEqual(mask, new Float32Array(24).fill(1).fill(0, 15, 18));
+  // Scattered misses across three batches fit in one extra host call.
+  const retried = [];
+  sizes.length = 0;
+  const sparse = buildFaceMask(mesh, {
+    coverage: 'selected-surfaces', picks: [pick(5, [10.1, 0.1, 0])], excludedPicks: [],
+  }, {
+    maxRays: 7,
+    pick(rays) {
+      sizes.push(rays.length);
+      return { hits: rays.map(({ origin: [x, y, z] }) => {
+        const index = Math.floor(x / 2);
+        if ([1, 5, 6].includes(index) && Math.abs(z) === 0.065) return [];
+        if (Math.abs(z) === 0.005) retried.push(index);
+        return [hit(index, [x, y, 0])];
+      }) };
+    },
+  });
+  assert.deepEqual(retried, [1, 1, 5, 5, 6, 6]);
+  assert.deepEqual(sizes, [6, 6, 4, 6, 12]);
+  assert.deepEqual(sparse, mask);
 }
 
 // Simulate the host call limit across different reply sizes. Include
@@ -200,7 +220,7 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
           return { hits: retry };
         }
         assert.equal(rays.length, 12);
-        if (queries === 4 || (queries === 3 && retry.some(group => group.length))) return { hits: rays.map(() => [hit(0, face.point)]) };
+        if (queries === 4 || !corners.length) return { hits: rays.map(() => [hit(0, face.point)]) };
         const hits = rays.map(({ origin: [x, y] }, i) => {
           assert(x > 0 && y > 0 && x + y < 1);
           const sample = corners[Math.floor(i / 2)];
@@ -212,6 +232,11 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   };
   const consensus = [null, null, 0, 0];
   const near = [hit(0, [1/3, 1/3, 0])];
+  const fill = { ...selected, coverage: 'connected-fill', angle: 12 };
+  assert.deepEqual([...run([], fill, undefined, [near, []])], [0, 0, 0]);
+  for (const invalid of [{ ...near[0], normal: [0, 0, -1] }, hit(0, [1/3, 1/3, 0.06])]) {
+    assert.throws(() => run([0], selected, undefined, [[invalid], []]), /could not match/);
+  }
   assert.deepEqual([...run([], selected, undefined, [near, []])], [0, 0, 0]);
   assert.throws(() => run([], { coverage: 'whole-body', excludedPicks: [face] }, undefined, [[], near]), /All surfaces/);
   assert.throws(() => run(consensus, selected, undefined, [near, [hit(1, [1/3, 1/3, 0])]]), /could not match/);
