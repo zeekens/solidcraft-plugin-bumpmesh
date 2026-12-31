@@ -108,20 +108,21 @@ function recoverPlanarFaces(mesh, missing, query, assigned, outstanding) {
 // A reconstructed shallow wall can miss both rays from the standard offset.
 // Pack only misses into closer probe batches. Conflicts stay unresolved.
 function retryMisses(indices, frameAt, body, query, assigned) {
-  const size = batchSize(query, 2);
-  for (let start = 0; start < indices.length; start += size) {
-    const batch = indices.slice(start, start + size);
-    const hits = faceHits(batch.map(frameAt), body, query, false, sourceTolerance / 10);
-    for (let i = 0; i < batch.length; i++) assigned[batch[i]] = hits[i];
-  }
+  if (!indices.length) return;
+  const hits = faceHits(indices.map(frameAt), body, query, false, sourceTolerance / 10);
+  for (let i = 0; i < indices.length; i++) assigned[indices[i]] = hits[i];
 }
 
-function seedHits(frames, body, query) {
+function seedHits(frames, body, query, targetFace) {
   const hits = faceHits(frames, body, query);
   const missed = [];
   for (let i = 0; i < hits.length; i++) {
+    // Neighbor candidates are in distance order. Only earlier misses can
+    // displace a confirmed match. A batch of independent seeds needs all hits.
+    if (hits[i] === targetFace && targetFace !== undefined) break;
     if (hits[i] === undefined) missed.push(i);
   }
+  // Keep the seed batch intact so odd ray capacities use both replies fully.
   retryMisses(missed, i => frames[i], body, query, hits);
   return hits;
 }
@@ -147,7 +148,9 @@ function assignCadFaces(mesh, requested, query, fillFrames) {
       }
     }
   }
-  retryMisses(missing, frameAt, body, query, assigned);
+  for (let start = 0; start < missing.length; start += triangleBatch) {
+    retryMisses(missing.slice(start, start + triangleBatch), frameAt, body, query, assigned);
+  }
   const planar = [];
   for (const index of missing) {
     const face = assigned[index];
@@ -298,7 +301,7 @@ function findMatchingNeighbor(pick, mesh, frames, query, tolerance) {
   const triangleBatch = batchSize(query, 2);
   for (let start = 1; start < candidates.length; start += triangleBatch) {
     const batch = candidates.slice(start, start + triangleBatch);
-    const faces = seedHits(batch.map(({ index }) => frames[index]), mesh.body, query);
+    const faces = seedHits(batch.map(({ index }) => frames[index]), mesh.body, query, pick.index);
     const found = faces.indexOf(pick.index);
     if (found >= 0) return batch[found];
   }
