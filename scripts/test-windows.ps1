@@ -441,6 +441,34 @@ try {
     if (-not ($sample[1].positions | Where-Object { $_[0] -lt -0.06 })) {
         throw 'Face exclusion suppressed the opposite wall too.'
     }
+    # A 0.04 mm boss on a wide plate used to exhaust the guest during
+    # whole-body refinement with the top excluded at 0.5 mm.
+    $plate = @{ command = 'solid.box'; params = @{ length = 20; width = 20; height = 3; corner = @(-10, -10, 0) } }
+    $boss = @{ command = 'solid.cylinder'; params = @{
+        radius = 4; height = 0.04; base = @(0, 0, 3); operation = 'join'; targets = @('Body1')
+    } }
+    $plateSteps = @($plate, $boss)
+    $plateFaces = Invoke-DesignScript -Name 'plate-faces' -Steps ($plateSteps + @(
+        @{ command = 'model.faces'; params = @{ body = 'Body1' } }
+    ))
+    $top = $plateFaces[2].faces | Sort-Object { $_.point[2] } -Descending | Select-Object -First 1
+    $apply.params.params = @{
+        body = @(@{ type = 'body'; name = 'Body1' })
+        texture = 'brick'; projection = 'planar-xy'; spacing = 3; depth = 0.12
+        coverage = 'whole-body'; keep_caps = $false; resolution = 0.5
+        exclude_faces = @(@{ type = 'face'; body = 'Body1'; index = $top.index; point = $top.point })
+    }
+    $plateResult = Invoke-DesignScript -Name 'plate-exclusion' -Steps ($plateSteps + @($apply, $texturedMesh))
+    $plateMesh = $plateResult[3]
+    Assert-ClosedMesh -Mesh $plateMesh
+    $cap = @($plateMesh.positions | Where-Object { $_[0]*$_[0] + $_[1]*$_[1] -lt 15.8 -and $_[2] -gt 3.03 })
+    if (!$cap.Count -or ($cap | Where-Object { [Math]::Abs($_[2] - 3.04) -gt 0.00001 }) -or
+        -not ($plateMesh.positions | Where-Object { $_[0] -gt 5 -and $_[2] -gt 3.05 }) -or
+        $plateResult[2].result.PSObject.Properties['resolution_limited']) {
+        throw 'Expected full 0.5 mm plate relief and a smooth boss cap.'
+    }
+    Write-Host 'Verified 0.5 mm whole-body relief with a shallow boss excluded.'
+
     # A legitimate viewport point can sit inside the analytic cylinder by
     # more than the plugin's 0.05 mm source chord. Keep this synthetic so a
     # regression in either pick validation or fuel accounting is reproducible.
