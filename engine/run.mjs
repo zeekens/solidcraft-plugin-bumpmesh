@@ -122,9 +122,11 @@ async function texture(request) {
       throw new Error(`${error.message} Choose Cylindrical projection to texture this body.`);
     }
   }
-  // Keep the full upstream pipeline for whole-body work, including its
-  // cap handling. Masks selected in the viewport have a known fixed boundary.
-  if (faceWeights && options.coverage !== 'whole-body') {
+  // Explicit CAD exclusions define a fixed boundary just like an inclusion.
+  // Refine inside the output budget instead of building a dense intermediate
+  // mesh and decimating it. Apply automatic caps before remapping face IDs.
+  if (faceWeights) {
+    addCapFaceWeights(positions, faceWeights, settings);
     const needles = collapseNeedleEdges(positions, options.resolution);
     const input = needles ? remapPipelineInput({ faceWeights }, needles.positions, needles.keep) : { positions, faceWeights };
     const packed = packMesh(input.positions, needles ? null : sourceTriangles);
