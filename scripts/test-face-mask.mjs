@@ -144,6 +144,23 @@ const pick = (index, point) => ({ type: 'face', body, index, point });
   assert.deepEqual(retried, [1, 1, 5, 5, 6, 6]);
   assert.deepEqual(sizes, [6, 6, 4, 6, 12]);
   assert.deepEqual(sparse, mask);
+  // An ambiguous retry must stop before any later batches spend host calls.
+  let probes = 0;
+  assert.throws(() => buildFaceMask(mesh, {
+    coverage: 'selected-surfaces', picks: [pick(0, [0.1, 0.1, 0])], excludedPicks: [],
+  }, {
+    maxRays: 7,
+    pick(rays) {
+      assert(++probes <= 4, 'Probed past a conflicting retry');
+      const hits = rays.map(() => []);
+      if (probes === 4) {
+        hits[0] = [hit(0, [1/3, 1/3, 0])];
+        hits[1] = [hit(1, [1/3, 1/3, 0])];
+      }
+      return { hits };
+    },
+  }), /could not match/);
+  assert.equal(probes, 4);
 }
 
 // Simulate the host call limit across different reply sizes. Include

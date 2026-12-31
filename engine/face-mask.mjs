@@ -148,15 +148,16 @@ function assignCadFaces(mesh, requested, query, fillFrames) {
       }
     }
   }
-  for (let start = 0; start < missing.length; start += triangleBatch) {
-    retryMisses(missing.slice(start, start + triangleBatch), frameAt, body, query, assigned);
-  }
   const planar = [];
-  for (const index of missing) {
-    const face = assigned[index];
-    if (face === null) throw new Error(unmatched);
-    if (face === undefined) planar.push(index);
-    else outstanding.delete(face);
+  for (let start = 0; start < missing.length; start += triangleBatch) {
+    const batch = missing.slice(start, start + triangleBatch);
+    retryMisses(batch, frameAt, body, query, assigned);
+    for (const index of batch) {
+      const face = assigned[index];
+      if (face === null) throw new Error(unmatched);
+      if (face === undefined) planar.push(index);
+      else outstanding.delete(face);
+    }
   }
   if (planar.length) recoverPlanarFaces(mesh, planar, query, assigned, outstanding);
   if (outstanding.size) throw new Error('A selected CAD face is missing from this body. Pick the face again.');
