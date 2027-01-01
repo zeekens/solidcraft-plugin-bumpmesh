@@ -1,6 +1,6 @@
 # BumpMesh for SolidCraft
 
-Turn a smooth surface into printable relief with 101 textures. BumpMesh runs locally in SolidCraft and creates a separate mesh, so you can keep the original body.
+Choose from **101 built-in textures** to turn a smooth surface into printable relief. BumpMesh runs locally in SolidCraft and creates a separate mesh, so you can keep the original body.
 
 **[AI agents](#for-agents)** can use SolidCraft’s built-in MCP integration to select surfaces, apply textures and bake printable meshes automatically.
 
@@ -11,7 +11,7 @@ Download the plugin ZIP from the [latest release](https://github.com/zeekens/sol
 ## Texture a body
 
 1. Select one visible, closed body at the design root. Open **Model → BumpMesh Texture**.
-2. Choose a texture and adjust the tile size and relief. Try **Brick 2** with **Outline wrap (Z)** for rounded corners.
+2. Choose a texture from the previews and adjust the tile size and relief. Try **Brick 2** with **Outline wrap (Z)** for rounded corners.
 3. Texture the **Whole body**, pick **Selected surfaces**, or use **Connected fill** to spread from a point. Use **Exclude faces** to keep areas smooth.
 4. Turn on **Preview**, then click **Apply**. Hide the original and export the textured body as STL or 3MF.
 
@@ -49,6 +49,6 @@ For `include_faces` and `exclude_faces`, use the index and interior point from t
 
 ## Tested against
 
-[SolidCraft 0.77.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.77.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)
+[SolidCraft 0.79.0](https://github.com/tangency-labs/solidcraft/releases/tag/v0.79.0) · [BumpMesh 1.5.5](https://github.com/CNCKitchen/stlTexturizer/tree/v1.5.5)
 
-Plugin 0.7.1 on Windows passed face selection and exclusion, color preservation, preview, bake, undo/redo and MCP tests. All 11 STEP fixtures exported as watertight 3MF meshes and reopened successfully.
+On Windows, 0.7.2 passed preview, bake, undo/redo, color preservation and MCP tests. It selected and excluded a reconstructed 0.04 mm boss and baked the surrounding plate at 0.5 mm within the standard fuel limit. All 11 STEP fixtures reopened as watertight 3MF meshes.
